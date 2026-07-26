@@ -1,7 +1,7 @@
 {
-  "name": "claude-to-im-skill",
+  "name": "agent-harbor",
   "version": "0.1.0",
-  "description": "Claude Code Skill: Bridge IM platforms (Telegram, Discord, Feishu, QQ, WeChat) to Claude Code sessions",
+  "description": "Multi-channel runtime and session harbor for Claude Code and Codex",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.js",
@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.2.62",
-    "claude-to-im": "file:../Claude-to-IM",
+    "claude-to-im": "file:packages/claude-to-im-core",
     "qrcode": "^1.5.4"
   },
   "optionalDependencies": {

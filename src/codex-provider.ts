@@ -27,6 +27,21 @@ const MIME_EXT: Record<string, string> = {
   'image/webp': '.webp',
 };
 
+const BRIDGE_CHILD_GUARD_PROMPT = [
+  'Bridge runtime safety rule:',
+  '- This Codex thread is running as a child of Agent Harbor.',
+  '- Never stop, restart, kickstart, bootout, unload, or otherwise terminate the bridge service from this thread.',
+  '- Do not run launchctl or daemon stop/restart commands for the bridge from this child thread.',
+  '- If bridge changes need a restart, report that a local Codex desktop/terminal session must restart it after the current Feishu response is complete.',
+  '- Keep project searches scoped to the task\'s named project directory. Do not scan ~/.codex/sessions, ~/.claude-to-im, or unrelated projects unless the user explicitly requests bridge/session diagnosis.',
+  '- Check file size before reading large files; narrow or summarize files over 2 MB, and inspect thumbnails instead of repeatedly loading full-resolution images when possible.',
+  '- Return normal results through this bridge response. Do not use lark-cli to send to another chat unless the user explicitly requests cross-chat delivery and the destination chat is verified.',
+].join('\n');
+
+function withBridgeChildGuard(prompt: string): string {
+  return `${BRIDGE_CHILD_GUARD_PROMPT}\n\nUser request:\n${prompt}`;
+}
+
 // All SDK types kept as `any` because @openai/codex-sdk is optional.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type CodexModule = any;
@@ -60,13 +75,66 @@ function shouldSkipGitRepoCheck(): boolean {
   return process.env.CTI_CODEX_SKIP_GIT_REPO_CHECK === 'true';
 }
 
-function shouldRetryFreshThread(message: string): boolean {
-  const lower = message.toLowerCase();
-  return (
-    lower.includes('resuming session with different model') ||
-    lower.includes('no such session') ||
-    (lower.includes('resume') && lower.includes('session'))
-  );
+/** Optional Codex sandbox override: read-only | workspace-write | danger-full-access. */
+function getCodexSandboxMode(): string | undefined {
+  return process.env.CTI_CODEX_SANDBOX_MODE || undefined;
+}
+
+/** Optional Codex network access override for workspace-write/danger-full-access runs. */
+function getCodexNetworkAccessEnabled(): boolean | undefined {
+  const value = process.env.CTI_CODEX_NETWORK_ACCESS;
+  if (value === undefined || value === '') return undefined;
+  return value === 'true' || value === '1' || value === 'enabled';
+}
+
+function getPositiveEnvNumber(name: string, fallback: number): number {
+  const parsed = Number(process.env[name]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function getCodexIdleTimeoutMs(): number {
+  return getPositiveEnvNumber('CTI_CODEX_IDLE_TIMEOUT_MS', 15 * 60 * 1000);
+}
+
+function getCodexTurnTimeoutMs(): number {
+  return getPositiveEnvNumber('CTI_CODEX_TURN_TIMEOUT_MS', 10 * 60 * 60 * 1000);
+}
+
+function getCodexThreadMaxBytes(): number {
+  return getPositiveEnvNumber('CTI_CODEX_THREAD_MAX_BYTES', 10 * 1024 * 1024);
+}
+
+export function codexThreadExceedsLimit(
+  threadId: string,
+  maxBytes = getCodexThreadMaxBytes(),
+  sessionsRoot = path.join(os.homedir(), '.codex', 'sessions'),
+): boolean {
+  if (!fs.existsSync(sessionsRoot)) return false;
+  const suffix = `-${threadId}.jsonl`;
+  const pending = [sessionsRoot];
+
+  while (pending.length > 0) {
+    const directory = pending.pop()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(directory, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const entryPath = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        pending.push(entryPath);
+      } else if (entry.isFile() && entry.name.endsWith(suffix)) {
+        try {
+          return fs.statSync(entryPath).size > maxBytes;
+        } catch {
+          return false;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 export class CodexProvider implements LLMProvider {
@@ -101,9 +169,11 @@ export class CodexProvider implements LLMProvider {
       || process.env.OPENAI_API_KEY
       || undefined;
     const baseUrl = process.env.CTI_CODEX_BASE_URL || undefined;
+    const codexPathOverride = process.env.CTI_CODEX_EXECUTABLE || undefined;
 
     const CodexClass = this.sdk.Codex;
     this.codex = new CodexClass({
+      ...(codexPathOverride ? { codexPathOverride } : {}),
       ...(apiKey ? { apiKey } : {}),
       ...(baseUrl ? { baseUrl } : {}),
     });
@@ -124,6 +194,12 @@ export class CodexProvider implements LLMProvider {
             // Resolve or create thread
             const inMemoryThreadId = self.threadIds.get(params.sessionId);
             let savedThreadId = inMemoryThreadId || params.sdkSessionId || undefined;
+            if (savedThreadId && codexThreadExceedsLimit(savedThreadId)) {
+              throw new Error(
+                `Codex thread ${savedThreadId} exceeds the transcript size limit. ` +
+                'The existing session was preserved; send /new to create a handed-off session.',
+              );
+            }
 
             const approvalPolicy = toApprovalPolicy(params.permissionMode);
             const passModel = shouldPassModelToCodex();
@@ -132,6 +208,8 @@ export class CodexProvider implements LLMProvider {
               ...(passModel && params.model ? { model: params.model } : {}),
               ...(params.workingDirectory ? { workingDirectory: params.workingDirectory } : {}),
               ...(shouldSkipGitRepoCheck() ? { skipGitRepoCheck: true } : {}),
+              ...(getCodexSandboxMode() ? { sandboxMode: getCodexSandboxMode() } : {}),
+              ...(getCodexNetworkAccessEnabled() !== undefined ? { networkAccessEnabled: getCodexNetworkAccessEnabled() } : {}),
               approvalPolicy,
             };
 
@@ -142,10 +220,12 @@ export class CodexProvider implements LLMProvider {
               f => f.type.startsWith('image/')
             ) ?? [];
 
+            const guardedPrompt = withBridgeChildGuard(params.prompt);
+
             let input: string | Array<Record<string, string>>;
             if (imageFiles.length > 0) {
               const parts: Array<Record<string, string>> = [
-                { type: 'text', text: params.prompt },
+                { type: 'text', text: guardedPrompt },
               ];
               for (const file of imageFiles) {
                 const ext = MIME_EXT[file.type] || '.png';
@@ -156,10 +236,8 @@ export class CodexProvider implements LLMProvider {
               }
               input = parts;
             } else {
-              input = params.prompt;
+              input = guardedPrompt;
             }
-
-            let retryFresh = false;
 
             while (true) {
               let thread: ThreadInstance;
@@ -173,15 +251,32 @@ export class CodexProvider implements LLMProvider {
                 thread = codex.startThread(threadOptions);
               }
 
-              let sawAnyEvent = false;
+              const turnAbort = new AbortController();
+              const externalSignal = params.abortController?.signal;
+              const forwardExternalAbort = () => turnAbort.abort(externalSignal?.reason);
+              if (externalSignal?.aborted) {
+                forwardExternalAbort();
+              } else {
+                externalSignal?.addEventListener('abort', forwardExternalAbort, { once: true });
+              }
+
+              let idleTimer: ReturnType<typeof setTimeout>;
+              const resetIdleTimer = () => {
+                clearTimeout(idleTimer);
+                idleTimer = setTimeout(() => {
+                  turnAbort.abort(new Error(`Codex turn idle timeout after ${getCodexIdleTimeoutMs()}ms`));
+                }, getCodexIdleTimeoutMs());
+              };
+              resetIdleTimer();
+              const turnTimer = setTimeout(() => {
+                turnAbort.abort(new Error(`Codex turn timeout after ${getCodexTurnTimeoutMs()}ms`));
+              }, getCodexTurnTimeoutMs());
+
               try {
-                const { events } = await thread.runStreamed(input);
+                const { events } = await thread.runStreamed(input, { signal: turnAbort.signal });
 
                 for await (const event of events) {
-                  sawAnyEvent = true;
-                  if (params.abortController?.signal.aborted) {
-                    break;
-                  }
+                  resetIdleTimer();
 
                   switch (event.type) {
                     case 'thread.started': {
@@ -226,20 +321,25 @@ export class CodexProvider implements LLMProvider {
                       controller.enqueue(sseEvent('error', error || 'Thread error'));
                       break;
                     }
-
-                    // item.started, item.updated, turn.started — no action needed
                   }
                 }
                 break;
               } catch (err) {
-                const message = err instanceof Error ? err.message : String(err);
-                if (savedThreadId && !retryFresh && !sawAnyEvent && shouldRetryFreshThread(message)) {
-                  console.warn('[codex-provider] Resume failed, retrying with a fresh thread:', message);
-                  savedThreadId = undefined;
-                  retryFresh = true;
-                  continue;
+                if (externalSignal?.aborted) {
+                  break;
                 }
-                throw err;
+                const abortReason = turnAbort.signal.reason;
+                const effectiveError = turnAbort.signal.aborted && abortReason instanceof Error
+                  ? abortReason
+                  : err;
+                // A failed Codex process must not leave an in-memory thread ID
+                // that overrides the binding's cleared sdkSessionId on the next turn.
+                self.threadIds.delete(params.sessionId);
+                throw effectiveError;
+              } finally {
+                clearTimeout(idleTimer!);
+                clearTimeout(turnTimer);
+                externalSignal?.removeEventListener('abort', forwardExternalAbort);
               }
             }
 

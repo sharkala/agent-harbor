@@ -76,6 +76,36 @@ pid_alive() {
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
 }
 
+is_descendant_of_bridge() {
+  local bridge_pid
+  bridge_pid="$(read_pid)"
+  [ -n "$bridge_pid" ] || return 1
+
+  local pid="$$"
+  local ppid
+  while [ -n "$pid" ] && [ "$pid" != "0" ] && [ "$pid" != "1" ]; do
+    if [ "$pid" = "$bridge_pid" ]; then
+      return 0
+    fi
+    ppid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"
+    [ -n "$ppid" ] || break
+    pid="$ppid"
+  done
+  return 1
+}
+
+guard_self_stop() {
+  if [ "${CTI_ALLOW_BRIDGE_SELF_STOP:-}" = "true" ]; then
+    return 0
+  fi
+  if is_descendant_of_bridge; then
+    echo "Refusing to stop/restart bridge from a process spawned by the bridge."
+    echo "Run this command from a local terminal or Codex desktop session instead."
+    echo "Override only if intentional: CTI_ALLOW_BRIDGE_SELF_STOP=true bash \"$SKILL_DIR/scripts/daemon.sh\" $1"
+    exit 2
+  fi
+}
+
 status_running() {
   [ -f "$STATUS_FILE" ] && grep -q '"running"[[:space:]]*:[[:space:]]*true' "$STATUS_FILE" 2>/dev/null
 }
@@ -170,6 +200,7 @@ case "${1:-help}" in
     ;;
 
   stop)
+    guard_self_stop stop
     if supervisor_is_managed; then
       echo "Stopping bridge..."
       supervisor_stop
@@ -190,6 +221,12 @@ case "${1:-help}" in
       fi
       rm -f "$PID_FILE"
     fi
+    ;;
+
+  restart)
+    guard_self_stop restart
+    "$0" stop
+    "$0" start
     ;;
 
   status)
@@ -220,6 +257,6 @@ case "${1:-help}" in
     ;;
 
   *)
-    echo "Usage: daemon.sh {start|stop|status|logs [N]}"
+    echo "Usage: daemon.sh {start|stop|restart|status|logs [N]}"
     ;;
 esac

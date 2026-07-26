@@ -1,4 +1,27 @@
+import fs from 'fs';
+import path from 'path';
 import * as esbuild from 'esbuild';
+
+const bridgeSourcePlugin = {
+  name: 'bridge-source-plugin',
+  setup(build) {
+    build.onResolve({ filter: /^claude-to-im\/src\// }, (args) => {
+      const relativePath = args.path.replace(/^claude-to-im\//, '');
+      const candidate = path.join(process.cwd(), 'node_modules', 'claude-to-im', relativePath);
+      const tsCandidate = candidate.replace(/\.js$/, '.ts');
+
+      if (fs.existsSync(tsCandidate)) {
+        return { path: tsCandidate };
+      }
+
+      if (fs.existsSync(candidate)) {
+        return { path: candidate };
+      }
+
+      return null;
+    });
+  },
+};
 
 await esbuild.build({
   entryPoints: ['src/main.ts'],
@@ -21,6 +44,7 @@ await esbuild.build({
     'node:*',
   ],
   banner: { js: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);" },
+  plugins: [bridgeSourcePlugin],
 });
 
 console.log('Built dist/daemon.mjs');

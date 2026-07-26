@@ -72,6 +72,38 @@ describe('JsonFileStore', () => {
     assert.equal(b2.codepilotSessionId, 'sess-2');
   });
 
+  it('upsertChannelBinding only replaces sdkSessionId when explicitly provided', () => {
+    const store = new JsonFileStore(makeSettings());
+    const created = store.upsertChannelBinding({
+      channelType: 'feishu',
+      chatId: 'chat-1',
+      codepilotSessionId: 'sess-1',
+      workingDirectory: '/tmp',
+      model: 'model-1',
+    });
+    store.updateSdkSessionId('sess-1', 'sdk-old');
+
+    const preserved = store.upsertChannelBinding({
+      channelType: 'feishu',
+      chatId: 'chat-1',
+      codepilotSessionId: 'sess-2',
+      workingDirectory: '/tmp',
+      model: 'model-1',
+    });
+    assert.equal(preserved.sdkSessionId, 'sdk-old');
+
+    const cleared = store.upsertChannelBinding({
+      channelType: 'feishu',
+      chatId: 'chat-1',
+      codepilotSessionId: 'sess-3',
+      sdkSessionId: '',
+      workingDirectory: '/tmp',
+      model: 'model-1',
+    });
+    assert.equal(cleared.id, created.id);
+    assert.equal(cleared.sdkSessionId, '');
+  });
+
   it('upsertChannelBinding uses default mode from settings', () => {
     const settings = makeSettings();
     settings.set('bridge_default_mode', 'plan');

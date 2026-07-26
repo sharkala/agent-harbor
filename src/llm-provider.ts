@@ -580,7 +580,7 @@ export class SDKLLMProvider implements LLMProvider {
                 '• Claude CLI version too old (need >= 2.x) — run: claude --version',
                 '• Missing ANTHROPIC_* env vars in daemon — check config.env',
                 '',
-                'Run `/claude-to-im doctor` to diagnose.',
+                'Run `/agent-harbor doctor` to diagnose.',
               );
               userMessage = lines.join('\n');
             } else {

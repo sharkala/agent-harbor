@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 
 // ── SSE utils tests ─────────────────────────────────────────
 
@@ -47,6 +49,105 @@ function parseSSEChunks(chunks: string[]): Array<{ type: string; data: string }>
 }
 
 describe('CodexProvider', () => {
+  it('passes an abort signal to the SDK and closes a stalled turn on stop', async () => {
+    const { CodexProvider } = await import('../codex-provider.js');
+    const { PendingPermissions } = await import('../permission-gateway.js');
+    const provider = new CodexProvider(new PendingPermissions());
+    const taskAbort = new AbortController();
+    let capturedSignal: AbortSignal | undefined;
+
+    const mockThread = {
+      runStreamed: (_input: unknown, options: { signal: AbortSignal }) => {
+        capturedSignal = options.signal;
+        return new Promise((_resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+        });
+      },
+    };
+    (provider as any).sdk = { Codex: class { constructor() {} } };
+    (provider as any).codex = { startThread: () => mockThread };
+
+    const streamPromise = collectStream(provider.streamChat({
+      prompt: 'stall',
+      sessionId: 'abort-session',
+      abortController: taskAbort,
+    }));
+    await new Promise(resolve => setTimeout(resolve, 5));
+    taskAbort.abort();
+    const chunks = await streamPromise;
+
+    assert.ok(capturedSignal, 'SDK should receive a signal');
+    assert.equal(capturedSignal!.aborted, true);
+    assert.equal(parseSSEChunks(chunks).some(event => event.type === 'error'), false);
+  });
+
+  it('aborts a stalled turn after the idle timeout', async () => {
+    const old = process.env.CTI_CODEX_IDLE_TIMEOUT_MS;
+    process.env.CTI_CODEX_IDLE_TIMEOUT_MS = '10';
+    try {
+      const { CodexProvider } = await import('../codex-provider.js');
+      const { PendingPermissions } = await import('../permission-gateway.js');
+      const provider = new CodexProvider(new PendingPermissions());
+      const mockThread = {
+        runStreamed: (_input: unknown, options: { signal: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+          }),
+      };
+      (provider as any).sdk = { Codex: class { constructor() {} } };
+      (provider as any).codex = { startThread: () => mockThread };
+
+      const chunks = await collectStream(provider.streamChat({ prompt: 'stall', sessionId: 'idle-session' }));
+      const error = parseSSEChunks(chunks).find(event => event.type === 'error');
+      assert.ok(error?.data.includes('idle timeout'));
+    } finally {
+      if (old === undefined) delete process.env.CTI_CODEX_IDLE_TIMEOUT_MS;
+      else process.env.CTI_CODEX_IDLE_TIMEOUT_MS = old;
+    }
+  });
+
+  it('preserves an oversized thread and requires explicit /new', async () => {
+    const { CodexProvider } = await import('../codex-provider.js');
+    const { PendingPermissions } = await import('../permission-gateway.js');
+    const oldHome = process.env.HOME;
+    const oldLimit = process.env.CTI_CODEX_THREAD_MAX_BYTES;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cti-codex-home-'));
+    process.env.HOME = home;
+    process.env.CTI_CODEX_THREAD_MAX_BYTES = '10';
+    try {
+      const sessions = path.join(home, '.codex', 'sessions', '2026', '07', '26');
+      fs.mkdirSync(sessions, { recursive: true });
+      fs.writeFileSync(path.join(sessions, 'rollout-test-large-thread.jsonl'), 'x'.repeat(11));
+
+      const provider = new CodexProvider(new PendingPermissions());
+      let resumeCalls = 0;
+      let startCalls = 0;
+      const mockThread = {
+        runStreamed: () => ({ events: (async function* () { yield { type: 'turn.completed' }; })() }),
+      };
+      (provider as any).sdk = { Codex: class { constructor() {} } };
+      (provider as any).codex = {
+        resumeThread: () => { resumeCalls += 1; return mockThread; },
+        startThread: () => { startCalls += 1; return mockThread; },
+      };
+
+      const chunks = await collectStream(provider.streamChat({
+        prompt: 'rotate',
+        sessionId: 'rotation-session',
+        sdkSessionId: 'large-thread',
+      }));
+      const error = parseSSEChunks(chunks).find(event => event.type === 'error');
+      assert.equal(resumeCalls, 0);
+      assert.equal(startCalls, 0);
+      assert.ok(error?.data.includes('send /new'));
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+      if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome;
+      if (oldLimit === undefined) delete process.env.CTI_CODEX_THREAD_MAX_BYTES;
+      else process.env.CTI_CODEX_THREAD_MAX_BYTES = oldLimit;
+    }
+  });
+
   it('emits error when SDK init fails', async () => {
     const { CodexProvider } = await import('../codex-provider.js');
     const { PendingPermissions } = await import('../permission-gateway.js');
@@ -419,7 +520,7 @@ describe('CodexProvider', () => {
     }
   });
 
-  it('retries with fresh thread when resume fails before any events', async () => {
+  it('preserves the saved session when resume fails before any events', async () => {
     const { CodexProvider } = await import('../codex-provider.js');
     const { PendingPermissions } = await import('../permission-gateway.js');
     const provider = new CodexProvider(new PendingPermissions());
@@ -461,12 +562,65 @@ describe('CodexProvider', () => {
     const chunks = await collectStream(stream);
     const events = parseSSEChunks(chunks);
     const errorEvent = events.find(e => e.type === 'error');
-    const resultEvent = events.find(e => e.type === 'result');
 
     assert.equal(resumeCalls, 1, 'Should attempt resume once');
-    assert.equal(startCalls, 1, 'Should fall back to a fresh thread');
-    assert.ok(!errorEvent, 'Retry success should not emit error');
-    assert.ok(resultEvent, 'Retry success should emit result');
+    assert.equal(startCalls, 0, 'Should not silently start a fresh thread');
+    assert.ok(errorEvent?.data.includes('resuming session with different model'));
+  });
+
+  it('drops the in-memory thread after a resumed process fails', async () => {
+    const { CodexProvider } = await import('../codex-provider.js');
+    const { PendingPermissions } = await import('../permission-gateway.js');
+    const provider = new CodexProvider(new PendingPermissions());
+
+    let resumeCalls = 0;
+    let startCalls = 0;
+    const failingThread = {
+      runStreamed: () => ({
+        events: (async function* () {
+          yield { type: 'item.completed', item: { type: 'agent_message', text: 'partial output' } };
+          throw new Error('Codex Exec exited with code 1: Reading prompt from stdin...');
+        })(),
+      }),
+    };
+    const freshThread = {
+      runStreamed: () => ({
+        events: (async function* () {
+          yield { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1, cached_input_tokens: 0 } };
+        })(),
+      }),
+    };
+
+    (provider as any).threadIds.set('process-failure-session', 'stale-thread-id');
+    (provider as any).sdk = { Codex: class { constructor() {} } };
+    (provider as any).codex = {
+      resumeThread: () => {
+        resumeCalls += 1;
+        return failingThread;
+      },
+      startThread: () => {
+        startCalls += 1;
+        return freshThread;
+      },
+    };
+
+    const failedChunks = await collectStream(provider.streamChat({
+      prompt: 'first attempt',
+      sessionId: 'process-failure-session',
+    }));
+    const failedEvents = parseSSEChunks(failedChunks);
+    assert.ok(failedEvents.some(e => e.type === 'error'), 'Failed process should emit an error');
+    assert.equal((provider as any).threadIds.has('process-failure-session'), false);
+
+    const freshChunks = await collectStream(provider.streamChat({
+      prompt: 'second attempt',
+      sessionId: 'process-failure-session',
+    }));
+    const freshEvents = parseSSEChunks(freshChunks);
+
+    assert.equal(resumeCalls, 1, 'Only the failed turn should resume the stale thread');
+    assert.equal(startCalls, 1, 'The next turn should start a fresh thread');
+    assert.ok(!freshEvents.some(e => e.type === 'error'), 'Fresh turn should complete without error');
   });
 });
 
@@ -519,7 +673,7 @@ describe('CodexProvider image input', () => {
     const parts = capturedInput as Array<Record<string, string>>;
     assert.equal(parts.length, 2);
     assert.equal(parts[0].type, 'text');
-    assert.equal(parts[0].text, 'Describe this image');
+    assert.ok(parts[0].text.endsWith('User request:\nDescribe this image'));
     assert.equal(parts[1].type, 'local_image');
     assert.ok(parts[1].path.endsWith('.png'), 'Temp file should have .png extension');
   });
@@ -555,7 +709,7 @@ describe('CodexProvider image input', () => {
     await collectStream(stream);
 
     assert.equal(typeof capturedInput, 'string', 'Input should be a plain string without images');
-    assert.equal(capturedInput, 'Hello');
+    assert.ok((capturedInput as string).endsWith('User request:\nHello'));
   });
 
   it('builds local_image input with multiple images, ignoring non-image files', async () => {

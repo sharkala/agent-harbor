@@ -1,13 +1,13 @@
 # Usage Guide
 
-This skill works with both **Claude Code** (via `/claude-to-im` slash commands) and **Codex** (via natural language like "start bridge", "配置", "诊断"). All commands below use Claude Code syntax; Codex users can use equivalent natural language.
+This skill works with both **Claude Code** (via `/agent-harbor` slash commands) and **Codex** (via natural language like "agent-harbor start", "配置", "诊断"). All commands below use Claude Code syntax; Codex users can use equivalent natural language.
 
 ## setup
 
 Interactive wizard that configures the bridge.
 
 ```
-/claude-to-im setup
+/agent-harbor setup
 ```
 
 The wizard will prompt you for:
@@ -23,11 +23,11 @@ After collecting input, the wizard validates tokens by calling each platform's A
 Example interaction:
 
 ```
-> /claude-to-im setup
+> /agent-harbor setup
 Which channels to enable? telegram,discord
 Enter Telegram bot token: <your-token>
 Enter Discord bot token: <your-token>
-Default working directory [/current/dir]: /Users/me/projects
+Default working directory [/current/dir]: /path/to/projects
 Model [claude-sonnet-4-20250514]:
 Mode [code]:
 
@@ -43,19 +43,19 @@ Config written to ~/.claude-to-im/config.env
 Starts the bridge daemon in the background.
 
 ```
-/claude-to-im start
+/agent-harbor start
 ```
 
 The daemon process ID is stored in `~/.claude-to-im/runtime/bridge.pid`. If the daemon is already running, the command reports the existing process.
 
-If startup fails, run `/claude-to-im doctor` to diagnose issues.
+If startup fails, run `/agent-harbor doctor` to diagnose issues.
 
 ## stop
 
 Stops the running bridge daemon.
 
 ```
-/claude-to-im stop
+/agent-harbor stop
 ```
 
 Sends SIGTERM to the daemon process and cleans up the PID file.
@@ -65,7 +65,7 @@ Sends SIGTERM to the daemon process and cleans up the PID file.
 Shows whether the daemon is running and basic health information.
 
 ```
-/claude-to-im status
+/agent-harbor status
 ```
 
 Output includes:
@@ -79,8 +79,8 @@ Output includes:
 Shows recent log output from the daemon.
 
 ```
-/claude-to-im logs        # Last 50 lines (default)
-/claude-to-im logs 200    # Last 200 lines
+/agent-harbor logs        # Last 50 lines (default)
+/agent-harbor logs 200    # Last 200 lines
 ```
 
 Logs are stored in `~/.claude-to-im/logs/` and are automatically redacted to mask secrets.
@@ -90,14 +90,14 @@ Logs are stored in `~/.claude-to-im/logs/` and are automatically redacted to mas
 Interactively update the current configuration.
 
 ```
-/claude-to-im reconfigure
+/agent-harbor reconfigure
 ```
 
 Displays current settings with secrets masked, then prompts for changes. After updating, you must restart the daemon for changes to take effect:
 
 ```
-/claude-to-im stop
-/claude-to-im start
+/agent-harbor stop
+/agent-harbor start
 ```
 
 ## doctor
@@ -105,7 +105,7 @@ Displays current settings with secrets masked, then prompts for changes. After u
 Runs diagnostic checks and reports issues.
 
 ```
-/claude-to-im doctor
+/agent-harbor doctor
 ```
 
 Checks performed:

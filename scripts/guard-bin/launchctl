@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REAL_LAUNCHCTL="/bin/launchctl"
+LABEL="com.agent-harbor.bridge"
+
+if [ "${CTI_ALLOW_BRIDGE_SELF_STOP:-}" != "true" ]; then
+  op="${1:-}"
+  joined=" $* "
+  case "$op" in
+    bootout|bootstrap|remove|unload|load|enable|disable)
+      if [[ "$joined" == *"$LABEL"* ]]; then
+        echo "Refusing to manage $LABEL from an Agent Harbor child process." >&2
+        echo "Run this from a local terminal or Codex desktop session after the Feishu response finishes." >&2
+        exit 2
+      fi
+      ;;
+    kickstart)
+      if [[ "$joined" == *"$LABEL"* && "$joined" == *" -k "* ]]; then
+        echo "Refusing to kickstart -k $LABEL from an Agent Harbor child process." >&2
+        echo "Run this from a local terminal or Codex desktop session after the Feishu response finishes." >&2
+        exit 2
+      fi
+      ;;
+  esac
+fi
+
+exec "$REAL_LAUNCHCTL" "$@"

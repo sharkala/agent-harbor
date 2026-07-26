@@ -213,6 +213,7 @@ export class JsonFileStore implements BridgeStore {
       const updated: ChannelBinding = {
         ...existing,
         codepilotSessionId: data.codepilotSessionId,
+        sdkSessionId: data.sdkSessionId ?? existing.sdkSessionId,
         workingDirectory: data.workingDirectory,
         model: data.model,
         updatedAt: now(),
@@ -349,7 +350,9 @@ export class JsonFileStore implements BridgeStore {
     // Also update any bindings that reference this session
     for (const [key, b] of this.bindings) {
       if (b.codepilotSessionId === sessionId) {
-        this.bindings.set(key, { ...b, sdkSessionId, updatedAt: now() });
+        const updated = { ...b, sdkSessionId, updatedAt: now() };
+        delete (updated as unknown as Record<string, unknown>)['resetSdkSessionOnNextRun'];
+        this.bindings.set(key, updated);
       }
     }
     this.persistBindings();
