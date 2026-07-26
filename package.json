@@ -4,7 +4,7 @@
   "description": "Multi-channel runtime and session harbor for Claude Code and Codex",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sharkala/agent-harbor-2.0.git"
+    "url": "git+https://github.com/sharkala/agent-harbor.git"
   },
   "type": "module",
   "scripts": {

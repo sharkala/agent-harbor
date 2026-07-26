@@ -33,8 +33,8 @@ Each chat has its own binding and session. Runtime data remains under `~/.claude
 Requirements: Node.js 20+, plus an authenticated Claude Code CLI and/or Codex CLI.
 
 ```bash
-git clone https://github.com/sharkala/agent-harbor-2.0.git
-cd agent-harbor-2.0
+git clone https://github.com/sharkala/agent-harbor.git
+cd agent-harbor
 npm install
 npm run build
 ```
