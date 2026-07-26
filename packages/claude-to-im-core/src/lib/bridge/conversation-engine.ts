@@ -56,6 +56,10 @@ export interface ConversationResult {
   sdkSessionId: string | null;
 }
 
+export function sdkSessionIdForRun(binding: ChannelBinding): string | undefined {
+  return binding.resetSdkSessionOnNextRun ? undefined : binding.sdkSessionId || undefined;
+}
+
 /**
  * Process an inbound message: send to Claude, consume the response stream,
  * save to DB, and return the result.
@@ -168,7 +172,7 @@ export async function processMessage(
     const stream = llm.streamChat({
       prompt: text,
       sessionId,
-      sdkSessionId: binding.sdkSessionId || undefined,
+      sdkSessionId: sdkSessionIdForRun(binding),
       model: effectiveModel,
       systemPrompt: [session?.system_prompt, runtimeSystemContext].filter(Boolean).join('\n\n') || undefined,
       workingDirectory: binding.workingDirectory || session?.working_directory || undefined,

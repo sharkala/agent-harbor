@@ -215,6 +215,8 @@ export class JsonFileStore implements BridgeStore {
         ...existing,
         codepilotSessionId: data.codepilotSessionId,
         sdkSessionId: data.sdkSessionId ?? existing.sdkSessionId,
+        resetSdkSessionOnNextRun: data.resetSdkSessionOnNextRun
+          ?? existing.resetSdkSessionOnNextRun,
         workingDirectory: data.workingDirectory,
         model: data.model,
         updatedAt: now(),
@@ -229,6 +231,7 @@ export class JsonFileStore implements BridgeStore {
       chatId: data.chatId,
       codepilotSessionId: data.codepilotSessionId,
       sdkSessionId: '',
+      resetSdkSessionOnNextRun: data.resetSdkSessionOnNextRun,
       workingDirectory: data.workingDirectory,
       model: data.model,
       mode: (this.settings.get('bridge_default_mode') as 'code' | 'plan' | 'ask') || 'code',

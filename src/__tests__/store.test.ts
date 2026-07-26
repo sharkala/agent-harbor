@@ -346,10 +346,12 @@ describe('JsonFileStore', () => {
       codepilotSessionId: session.id,
       workingDirectory: '/tmp',
       model: 'model',
+      resetSdkSessionOnNextRun: true,
     });
     store.updateSdkSessionId(session.id, 'sdk-123');
     const binding = store.getChannelBinding('telegram', '1');
     assert.equal(binding?.sdkSessionId, 'sdk-123');
+    assert.equal(binding?.resetSdkSessionOnNextRun, undefined);
   });
 
   it('updateSessionModel updates model', () => {

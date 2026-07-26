@@ -12,6 +12,7 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { initBridgeContext } from '../../lib/bridge/context';
 import type { BridgeStore, LifecycleHooks } from '../../lib/bridge/host';
+import type { BaseChannelAdapter } from '../../lib/bridge/channel-adapter';
 
 // ── Test the session lock mechanism directly ────────────────
 // We test the processWithSessionLock pattern by extracting its logic.
@@ -130,6 +131,104 @@ describe('bridge-manager lifecycle', () => {
     const status = getStatus();
     assert.equal(status.running, false);
     assert.equal(status.adapters.length, 0);
+  });
+});
+
+describe('bridge session handoff safety', () => {
+  beforeEach(() => {
+    delete (globalThis as Record<string, unknown>)['__bridge_manager__'];
+    delete (globalThis as Record<string, unknown>)['__bridge_context__'];
+  });
+
+  it('filters /new, bounds the handoff, and escapes the preview', async () => {
+    const store = createMinimalStore();
+    store.getMessages = () => ({
+      messages: [
+        { role: 'user', content: 'local <context>' },
+      ],
+    });
+    initBridgeContext({
+      store,
+      llm: { streamChat: () => new ReadableStream() },
+      permissions: { resolvePendingPermission: () => false },
+      lifecycle: {},
+    });
+    const { _testOnly } = await import('../../lib/bridge/bridge-manager');
+    const result = _testOnly.collectNewSessionHandoff(
+      'old',
+      ['same chat <message>', '/new /tmp/project'],
+      null,
+    );
+    assert.ok(result.full.includes('same chat <message>'));
+    assert.ok(!result.full.includes('/new /tmp/project'));
+    assert.ok(result.full.length <= 24_000);
+    assert.ok(result.preview.includes('local &lt;context&gt;'));
+    assert.ok(result.preview.includes('same chat &lt;message&gt;'));
+  });
+
+  it('prefers the real platform chat id over a scoped route', async () => {
+    const { _testOnly } = await import('../../lib/bridge/bridge-manager');
+    const chatId = _testOnly.getRealImChatId({
+      messageId: 'm1',
+      address: { channelType: 'feishu', chatId: 'fallback', sessionKey: 'fallback:thread:t1' },
+      text: 'hello',
+      timestamp: Date.now(),
+      raw: { message: { chat_id: 'real-chat' } },
+    });
+    assert.equal(chatId, 'real-chat');
+  });
+});
+
+describe('Codex SDK thread reset marker', () => {
+  it('suppresses one stale SDK thread id', async () => {
+    const { sdkSessionIdForRun } = await import('../../lib/bridge/conversation-engine');
+    const binding = {
+      sdkSessionId: 'stale-thread',
+      resetSdkSessionOnNextRun: true,
+    } as any;
+    assert.equal(sdkSessionIdForRun(binding), undefined);
+    binding.resetSdkSessionOnNextRun = false;
+    assert.equal(sdkSessionIdForRun(binding), 'stale-thread');
+  });
+});
+
+describe('best-effort IM lifecycle hooks', () => {
+  it('continues when profile sync and message hooks fail', async () => {
+    delete (globalThis as Record<string, unknown>)['__bridge_manager__'];
+    delete (globalThis as Record<string, unknown>)['__bridge_context__'];
+    const store = createMinimalStore();
+    const session = { id: 'session-1', working_directory: '', model: '' };
+    const binding = {
+      id: 'binding-1', channelType: 'feishu', chatId: 'chat-1', codepilotSessionId: session.id,
+      sdkSessionId: '', workingDirectory: '', model: '', mode: 'code', active: true,
+      createdAt: '', updatedAt: '',
+    } as any;
+    store.getChannelBinding = () => binding;
+    store.getSession = () => session;
+    initBridgeContext({
+      store,
+      llm: { streamChat: () => new ReadableStream({ start(controller) { controller.close(); } }) },
+      permissions: { resolvePendingPermission: () => false },
+      lifecycle: {},
+    });
+    let starts = 0;
+    let ends = 0;
+    const adapter = {
+      channelType: 'feishu',
+      getChatAnnouncement: async () => { throw new Error('announcement unavailable'); },
+      onMessageStart: () => { starts += 1; throw new Error('start unavailable'); },
+      onMessageEnd: () => { ends += 1; throw new Error('end unavailable'); },
+      send: async () => ({ ok: true }),
+    } as unknown as BaseChannelAdapter;
+    const { _testOnly } = await import('../../lib/bridge/bridge-manager');
+    await _testOnly.handleMessage(adapter, {
+      messageId: 'm1',
+      address: { channelType: 'feishu', chatId: 'chat-1' },
+      text: 'continue',
+      timestamp: Date.now(),
+    });
+    assert.equal(starts, 1);
+    assert.equal(ends, 1);
   });
 });
 

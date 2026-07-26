@@ -96,6 +96,8 @@ export interface ChannelBinding {
   codepilotSessionId: string;
   /** SDK session ID for resume (cached from last conversation) */
   sdkSessionId: string;
+  /** Ignore the cached SDK session once, then clear this marker after a new ID is saved. */
+  resetSdkSessionOnNextRun?: boolean;
   /** Working directory for this binding */
   workingDirectory: string;
   /** Model override for this binding */

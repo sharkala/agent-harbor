@@ -61,6 +61,7 @@ export function createBinding(
     chatId: routingChatId,
     codepilotSessionId: session.id,
     sdkSessionId: '',
+    resetSdkSessionOnNextRun: true,
     workingDirectory: defaultCwd,
     model: defaultModel,
     mode: 'code',
@@ -93,7 +94,7 @@ export function bindToSession(
  */
 export function updateBinding(
   id: string,
-  updates: Partial<Pick<ChannelBinding, 'sdkSessionId' | 'workingDirectory' | 'model' | 'mode' | 'active'>>,
+  updates: Partial<Pick<ChannelBinding, 'sdkSessionId' | 'resetSdkSessionOnNextRun' | 'workingDirectory' | 'model' | 'mode' | 'active'>>,
 ): void {
   getBridgeContext().store.updateChannelBinding(id, updates);
 }

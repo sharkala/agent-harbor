@@ -131,6 +131,7 @@ export interface UpsertChannelBindingInput {
   chatId: string;
   codepilotSessionId: string;
   sdkSessionId?: string;
+  resetSdkSessionOnNextRun?: boolean;
   workingDirectory: string;
   model: string;
   mode?: string;

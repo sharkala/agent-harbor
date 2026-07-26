@@ -91,7 +91,7 @@ async function syncFeishuAgentProfile(
   force = false,
 ): Promise<FeishuAgentProfile | null> {
   if (adapter.channelType !== 'feishu' || !adapter.getChatAnnouncement) return null;
-  const chatId = msg.address.chatId;
+  const chatId = getRealImChatId(msg);
   const existing = await getFeishuAgentProfile(chatId);
   if (!profileNeedsRefresh(existing, force)) return existing;
 
@@ -112,16 +112,57 @@ async function syncFeishuAgentProfile(
     await saveFeishuAgentProfile(parsed);
     return parsed;
   } catch (err) {
-    console.warn('[bridge-manager] Agent profile sync failed; keeping previous profile:', err instanceof Error ? err.message : err);
+    console.warn('[bridge-manager] Agent profile sync failed; keeping previous profile:', formatBridgeError(err));
     return existing;
   }
 }
 
-function collectNewSessionHandoff(oldSessionId: string, profile?: FeishuAgentProfile | null): string {
+function getRealImChatId(msg: InboundMessage): string {
+  const raw = msg.raw as { chat_id?: unknown; message?: { chat_id?: unknown } } | undefined;
+  const candidate = raw?.message?.chat_id ?? raw?.chat_id ?? msg.address.chatId;
+  return typeof candidate === 'string' && candidate.trim() ? candidate : msg.address.chatId;
+}
+
+function formatBridgeError(error: unknown): string {
+  const redact = (value: string) => value
+    .replace(/\b(token|secret|password|api[_-]?key|authorization)\b\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+    .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [redacted]');
+  if (error instanceof Error) return redact(error.message);
+  if (typeof error === 'string') return redact(error);
+  if (error && typeof error === 'object') {
+    const record = error as Record<string, unknown>;
+    for (const key of ['message', 'code', 'status']) {
+      const value = record[key];
+      if (typeof value === 'string' || typeof value === 'number') return redact(`${key}: ${String(value)}`);
+    }
+    return 'non-standard error object';
+  }
+  return String(error);
+}
+
+function compactHandoffEntry(value: string, maxChars: number): string {
+  const compact = value.replace(/\s+/g, ' ').trim();
+  return compact.length > maxChars ? `${compact.slice(0, maxChars - 3)}...` : compact;
+}
+
+interface SessionHandoff {
+  full: string;
+  preview: string;
+}
+
+function collectNewSessionHandoff(
+  oldSessionId: string,
+  recentChatMessages: string[],
+  profile?: FeishuAgentProfile | null,
+): SessionHandoff {
   const { store } = getBridgeContext();
   const localHistory = store.getMessages(oldSessionId, { limit: 12 }).messages
     .map((entry) => `${entry.role}: ${String(entry.content).slice(0, 1_500)}`);
-  return [
+  const sameChatHistory = recentChatMessages
+    .filter((entry) => !/^\/new(?:\s|$)/i.test(entry.trim()))
+    .slice(-10)
+    .map((entry) => compactHandoffEntry(entry, 1_500));
+  const full = [
     '[Session handoff - current chat only]',
     ...(profile ? ['', buildFeishuAgentContext(profile), ''] : []),
     'Continue only work supported by this handoff and the current chat. Never infer a task from another chat or global session history.',
@@ -129,8 +170,21 @@ function collectNewSessionHandoff(oldSessionId: string, profile?: FeishuAgentPro
     'Recent bridge conversation:',
     ...(localHistory.length > 0 ? localHistory : ['(none)']),
     '',
+    'Recent messages from this IM chat/topic:',
+    ...(sameChatHistory.length > 0 ? sameChatHistory : ['(none)']),
+    '',
     'If the current task is ambiguous, ask the user what to continue instead of guessing.',
   ].join('\n').slice(0, 24_000);
+  const localPreview = localHistory.slice(-3).map((entry) => compactHandoffEntry(entry, 180));
+  const chatPreview = sameChatHistory.slice(-5).map((entry) => compactHandoffEntry(entry, 180));
+  const preview = [
+    '<b>Handoff preview</b>',
+    '<b>Recent local context</b>',
+    ...(localPreview.length ? localPreview : ['(none)']).map(escapeHtml),
+    '<b>Recent messages in this chat/topic</b>',
+    ...(chatPreview.length ? chatPreview : ['(none)']).map(escapeHtml),
+  ].join('\n');
+  return { full, preview };
 }
 
 function isNaturalStop(text: string): boolean {
@@ -233,6 +287,7 @@ interface BridgeManagerState {
   activeTasks: Map<string, AbortController>;
   /** Per-session processing chains for concurrency control */
   sessionLocks: Map<string, Promise<void>>;
+  recentInboundByRoute: Map<string, string[]>;
   autoStartChecked: boolean;
 }
 
@@ -247,6 +302,7 @@ function getState(): BridgeManagerState {
       loopAborts: new Map(),
       activeTasks: new Map(),
       sessionLocks: new Map(),
+      recentInboundByRoute: new Map(),
       autoStartChecked: false,
     };
   }
@@ -254,7 +310,22 @@ function getState(): BridgeManagerState {
   if (!g[GLOBAL_KEY].sessionLocks) {
     g[GLOBAL_KEY].sessionLocks = new Map();
   }
+  if (!g[GLOBAL_KEY].recentInboundByRoute) {
+    g[GLOBAL_KEY].recentInboundByRoute = new Map();
+  }
   return g[GLOBAL_KEY];
+}
+
+function inboundRouteKey(msg: InboundMessage): string {
+  return `${msg.address.channelType}:${msg.address.sessionKey || msg.address.chatId}`;
+}
+
+function rememberInboundMessage(msg: InboundMessage): void {
+  const state = getState();
+  const key = inboundRouteKey(msg);
+  const recent = state.recentInboundByRoute.get(key) || [];
+  recent.push(compactHandoffEntry(msg.text, 1_500));
+  state.recentInboundByRoute.set(key, recent.slice(-20));
 }
 
 /**
@@ -539,6 +610,7 @@ async function handleMessage(
 
   const rawText = msg.text.trim();
   const hasAttachments = msg.attachments && msg.attachments.length > 0;
+  if (rawText) rememberInboundMessage(msg);
 
   if (isNaturalStop(rawText)) {
     const binding = router.resolve(msg.address);
@@ -705,7 +777,11 @@ async function handleMessage(
   }
 
   // Notify adapter that message processing is starting (e.g., typing indicator)
-  adapter.onMessageStart?.(msg.address.chatId);
+  try {
+    adapter.onMessageStart?.(msg.address.chatId);
+  } catch (err) {
+    console.warn('[bridge-manager] Message start hook failed:', formatBridgeError(err));
+  }
 
   // Create an AbortController so /stop can cancel this task externally
   const taskAbort = new AbortController();
@@ -860,7 +936,7 @@ async function handleMessage(
       try {
         const update = computeSdkSessionUpdate(result.sdkSessionId, result.hasError);
         if (update !== null) {
-          store.updateChannelBinding(binding.id, { sdkSessionId: update });
+          store.updateSdkSessionId(binding.codepilotSessionId, update);
         }
       } catch { /* best effort */ }
     }
@@ -883,7 +959,11 @@ async function handleMessage(
 
     state.activeTasks.delete(binding.codepilotSessionId);
     // Notify adapter that message processing ended
-    adapter.onMessageEnd?.(msg.address.chatId);
+    try {
+      adapter.onMessageEnd?.(msg.address.chatId);
+    } catch (err) {
+      console.warn('[bridge-manager] Message end hook failed:', formatBridgeError(err));
+    }
     // Commit the offset only after full processing (success or failure)
     ack();
   }
@@ -968,14 +1048,16 @@ async function handleCommand(
       } else if (profile) {
         workDir = profile.workspace;
       }
-      const handoff = collectNewSessionHandoff(oldBinding.codepilotSessionId, profile);
-      const binding = router.createBinding(msg.address, workDir, handoff);
+      const recentChatMessages = getState().recentInboundByRoute.get(inboundRouteKey(msg)) || [];
+      const handoff = collectNewSessionHandoff(oldBinding.codepilotSessionId, recentChatMessages, profile);
+      const binding = router.createBinding(msg.address, workDir);
+      store.addMessage(binding.codepilotSessionId, 'user', handoff.full);
       if (profile?.model && profile.model !== 'default') {
         router.updateBinding(binding.id, { model: profile.model });
         store.updateSessionModel(binding.codepilotSessionId, profile.model);
         binding.model = profile.model;
       }
-      response = `New session created.\nSession: <code>${binding.codepilotSessionId.slice(0, 8)}...</code>\nCWD: <code>${escapeHtml(binding.workingDirectory || '~')}</code>`;
+      response = `New session created with same-chat handoff.\nSession: <code>${binding.codepilotSessionId.slice(0, 8)}...</code>\nCWD: <code>${escapeHtml(binding.workingDirectory || '~')}</code>\n\n${handoff.preview}`;
       break;
     }
 
@@ -1142,4 +1224,9 @@ export function computeSdkSessionUpdate(
 // Exposed so integration tests can exercise handleMessage directly
 // without wiring up the full adapter loop.
 /** @internal */
-export const _testOnly = { handleMessage };
+export const _testOnly = {
+  handleMessage,
+  collectNewSessionHandoff,
+  getRealImChatId,
+  formatBridgeError,
+};

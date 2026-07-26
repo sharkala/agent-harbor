@@ -43,6 +43,7 @@ function createMockStore(): BridgeStore & { bindings: Map<string, ChannelBinding
         chatId: data.chatId,
         codepilotSessionId: data.codepilotSessionId,
         sdkSessionId: '',
+        resetSdkSessionOnNextRun: data.resetSdkSessionOnNextRun,
         workingDirectory: data.workingDirectory,
         model: data.model,
         mode: 'code',
@@ -181,6 +182,8 @@ describe('channel-router', () => {
       '/custom/path',
     );
     assert.equal(binding.workingDirectory, '/custom/path');
+    assert.equal(binding.sdkSessionId, '');
+    assert.equal(binding.resetSdkSessionOnNextRun, true);
   });
 
   it('bindToSession() returns null for non-existent session', () => {
