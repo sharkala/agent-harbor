@@ -33,8 +33,8 @@ Agent Harbor 把 Claude Code 或 Codex 接入飞书/Lark、Telegram、Discord、
 需要 Node.js 20+，以及已经登录的 Claude Code CLI 或 Codex CLI。
 
 ```bash
-git clone https://github.com/sharkala/agent-harbor.git
-cd agent-harbor
+git clone https://github.com/sharkala/agent-harbor-2.0.git
+cd agent-harbor-2.0
 npm install
 npm run build
 ```

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Install claude-to-im skill for Codex.
+# Install Agent Harbor for Codex.
 # Usage: bash scripts/install-codex.sh [--link]
 #   --link  Create a symlink instead of copying (for development)
 

@@ -3,3 +3,7 @@ dist/
 *.tgz
 .env
 config.env
+.DS_Store
+*.log
+logs/
+**/.git/

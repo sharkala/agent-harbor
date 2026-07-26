@@ -18,7 +18,7 @@
 
 param(
     [Parameter(Position=0)]
-    [ValidateSet('start','stop','status','logs','install-service','uninstall-service','help')]
+    [ValidateSet('start','stop','status','logs','doctor','install-service','uninstall-service','help')]
     [string]$Command = 'help',
 
     [Parameter(Position=1)]
@@ -340,6 +340,11 @@ switch ($Command) {
         }
     }
 
+    'doctor' {
+        & (Join-Path $SkillDir 'scripts\doctor.ps1')
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+
     'install-service' {
         Ensure-Dirs
         Ensure-Built
@@ -390,13 +395,14 @@ switch ($Command) {
     }
 
     'help' {
-        Write-Host "Usage: daemon.ps1 {start|stop|status|logs [N]|install-service|uninstall-service}"
+        Write-Host "Usage: daemon.ps1 {start|stop|status|logs [N]|doctor|install-service|uninstall-service}"
         Write-Host ""
         Write-Host "Commands:"
         Write-Host "  start             Start the bridge daemon"
         Write-Host "  stop              Stop the bridge daemon"
         Write-Host "  status            Show bridge status"
         Write-Host "  logs [N]          Show last N log lines (default 50)"
+        Write-Host "  doctor            Run read-only environment diagnostics"
         Write-Host "  install-service   Install as Windows Service (requires WinSW or NSSM)"
         Write-Host "  uninstall-service Remove the Windows Service"
     }

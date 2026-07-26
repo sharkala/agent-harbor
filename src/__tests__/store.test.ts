@@ -156,6 +156,17 @@ describe('JsonFileStore', () => {
     assert.equal(messages[1].content, 'hi');
   });
 
+  it('redacts secrets before persisting message history', () => {
+    const store = new JsonFileStore(makeSettings());
+    const session = store.createSession('test', 'model', undefined, '/tmp');
+    store.addMessage(session.id, 'assistant', 'tool output token=super-secret-token-value');
+
+    const { messages } = store.getMessages(session.id);
+    assert.equal(messages.length, 1);
+    assert.ok(!messages[0].content.includes('super-secret-token-value'));
+    assert.ok(messages[0].content.endsWith('alue'));
+  });
+
   it('getMessages with limit returns last N', () => {
     const store = new JsonFileStore(makeSettings());
     const session = store.createSession('test', 'model', undefined, '/tmp');

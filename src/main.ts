@@ -1,5 +1,5 @@
 /**
- * Daemon entry point for claude-to-im-skill.
+ * Daemon entry point for Agent Harbor.
  *
  * Assembles all DI implementations and starts the bridge.
  */
@@ -46,16 +46,16 @@ async function resolveProvider(config: Config, pendingPerms: PendingPermissions)
       // Auto mode: preflight the resolved CLI before committing to it.
       const check = preflightCheck(cliPath);
       if (check.ok) {
-        console.log(`[claude-to-im] Auto: using Claude CLI at ${cliPath} (${check.version})`);
+        console.log(`[agent-harbor] Auto: using Claude CLI at ${cliPath} (${check.version})`);
         return new SDKLLMProvider(pendingPerms, cliPath, config.autoApprove);
       }
       // Preflight failed — fall through to Codex instead of silently using a broken CLI
       console.warn(
-        `[claude-to-im] Auto: Claude CLI at ${cliPath} failed preflight: ${check.error}\n` +
+        `[agent-harbor] Auto: Claude CLI at ${cliPath} failed preflight: ${check.error}\n` +
         `  Falling back to Codex.`,
       );
     } else {
-      console.log('[claude-to-im] Auto: Claude CLI not found, falling back to Codex');
+      console.log('[agent-harbor] Auto: Claude CLI not found, falling back to Codex');
     }
     const { CodexProvider } = await import('./codex-provider.js');
     return new CodexProvider(pendingPerms);
@@ -65,7 +65,7 @@ async function resolveProvider(config: Config, pendingPerms: PendingPermissions)
   const cliPath = resolveClaudeCliPath();
   if (!cliPath) {
     console.error(
-      '[claude-to-im] FATAL: Cannot find the `claude` CLI executable.\n' +
+      '[agent-harbor] FATAL: Cannot find the `claude` CLI executable.\n' +
       '  Tried: CTI_CLAUDE_CODE_EXECUTABLE env, /usr/local/bin/claude, /opt/homebrew/bin/claude, ~/.npm-global/bin/claude, ~/.local/bin/claude\n' +
       '  Fix: Install Claude Code CLI (https://docs.anthropic.com/en/docs/claude-code) or set CTI_CLAUDE_CODE_EXECUTABLE=/path/to/claude\n' +
       '  Or: Set CTI_RUNTIME=codex to use Codex instead',
@@ -78,10 +78,10 @@ async function resolveProvider(config: Config, pendingPerms: PendingPermissions)
   // defer the error to the first user message, which is harder to diagnose.
   const check = preflightCheck(cliPath);
   if (check.ok) {
-    console.log(`[claude-to-im] CLI preflight OK: ${cliPath} (${check.version})`);
+    console.log(`[agent-harbor] CLI preflight OK: ${cliPath} (${check.version})`);
   } else {
     console.error(
-      `[claude-to-im] FATAL: Claude CLI preflight check failed.\n` +
+      `[agent-harbor] FATAL: Claude CLI preflight check failed.\n` +
       `  Path: ${cliPath}\n` +
       `  Error: ${check.error}\n` +
       `  Fix:\n` +
@@ -120,13 +120,13 @@ async function main(): Promise<void> {
   setupLogger();
 
   const runId = crypto.randomUUID();
-  console.log(`[claude-to-im] Starting bridge (run_id: ${runId})`);
+  console.log(`[agent-harbor] Starting bridge (run_id: ${runId})`);
 
   const settings = configToSettings(config);
   const store = new JsonFileStore(settings);
   const pendingPerms = new PendingPermissions();
   const llm = await resolveProvider(config, pendingPerms);
-  console.log(`[claude-to-im] Runtime: ${config.runtime}`);
+  console.log(`[agent-harbor] Runtime: ${config.runtime}`);
 
   const gateway = {
     resolvePendingPermission: (id: string, resolution: { behavior: 'allow' | 'deny'; message?: string }) =>
@@ -149,11 +149,11 @@ async function main(): Promise<void> {
           startedAt: new Date().toISOString(),
           channels: config.enabledChannels,
         });
-        console.log(`[claude-to-im] Bridge started (PID: ${process.pid}, channels: ${config.enabledChannels.join(', ')})`);
+        console.log(`[agent-harbor] Bridge started (PID: ${process.pid}, channels: ${config.enabledChannels.join(', ')})`);
       },
       onBridgeStop: () => {
         writeStatus({ running: false });
-        console.log('[claude-to-im] Bridge stopped');
+        console.log('[agent-harbor] Bridge stopped');
       },
     },
   });
@@ -166,7 +166,7 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     const reason = signal ? `signal: ${signal}` : 'shutdown requested';
-    console.log(`[claude-to-im] Shutting down (${reason})...`);
+    console.log(`[agent-harbor] Shutting down (${reason})...`);
     pendingPerms.denyAll();
     await bridgeManager.stop();
     writeStatus({ running: false, lastExitReason: reason });
@@ -179,19 +179,19 @@ async function main(): Promise<void> {
 
   // ── Exit diagnostics ──
   process.on('unhandledRejection', (reason) => {
-    console.error('[claude-to-im] unhandledRejection:', reason instanceof Error ? reason.stack || reason.message : reason);
+    console.error('[agent-harbor] unhandledRejection:', reason instanceof Error ? reason.stack || reason.message : reason);
     writeStatus({ running: false, lastExitReason: `unhandledRejection: ${reason instanceof Error ? reason.message : String(reason)}` });
   });
   process.on('uncaughtException', (err) => {
-    console.error('[claude-to-im] uncaughtException:', err.stack || err.message);
+    console.error('[agent-harbor] uncaughtException:', err.stack || err.message);
     writeStatus({ running: false, lastExitReason: `uncaughtException: ${err.message}` });
     process.exit(1);
   });
   process.on('beforeExit', (code) => {
-    console.log(`[claude-to-im] beforeExit (code: ${code})`);
+    console.log(`[agent-harbor] beforeExit (code: ${code})`);
   });
   process.on('exit', (code) => {
-    console.log(`[claude-to-im] exit (code: ${code})`);
+    console.log(`[agent-harbor] exit (code: ${code})`);
   });
 
   // ── Heartbeat to keep event loop alive ──
@@ -201,7 +201,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error('[claude-to-im] Fatal error:', err instanceof Error ? err.stack || err.message : err);
+  console.error('[agent-harbor] Fatal error:', err instanceof Error ? err.stack || err.message : err);
   try { writeStatus({ running: false, lastExitReason: `fatal: ${err instanceof Error ? err.message : String(err)}` }); } catch { /* ignore */ }
   process.exit(1);
 });

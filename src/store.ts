@@ -21,6 +21,7 @@ import type {
 } from 'claude-to-im/src/lib/bridge/host.js';
 import type { ChannelBinding, ChannelType } from 'claude-to-im/src/lib/bridge/types.js';
 import { CTI_HOME } from './config.js';
+import { maskSecrets } from './logger.js';
 
 const DATA_DIR = path.join(CTI_HOME, 'data');
 const MESSAGES_DIR = path.join(DATA_DIR, 'messages');
@@ -292,7 +293,7 @@ export class JsonFileStore implements BridgeStore {
 
   addMessage(sessionId: string, role: string, content: string, _usage?: string | null): void {
     const msgs = this.loadMessages(sessionId);
-    msgs.push({ role, content });
+    msgs.push({ role, content: maskSecrets(content) });
     this.persistMessages(sessionId);
   }
 
