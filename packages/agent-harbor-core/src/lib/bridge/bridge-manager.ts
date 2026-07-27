@@ -859,6 +859,21 @@ export function registerAdapter(adapter: BaseChannelAdapter): void {
   state.adapters.set(adapter.channelType, adapter);
 }
 
+function isImmediateControlMessage(adapter: BaseChannelAdapter, msg: InboundMessage): boolean {
+  const text = msg.text.trim();
+  const immediateSlashCommand = /^\/(?:perm|stop)(?:@\S+)?(?:\s|$)/i.test(text);
+  return Boolean(
+    msg.callbackData ||
+    immediateSlashCommand ||
+    isNaturalStop(text) ||
+    isNumericPermissionShortcut(adapter.channelType, text, msg.address.chatId)
+  );
+}
+
+function commandLockKey(msg: InboundMessage): string {
+  return `command:${msg.address.sessionKey || msg.address.chatId}`;
+}
+
 /**
  * Run the event loop for a single adapter.
  * Messages for different sessions are dispatched concurrently;
@@ -875,22 +890,27 @@ function runAdapterLoop(adapter: BaseChannelAdapter): void {
         const msg = await adapter.consumeOne();
         if (!msg) continue; // Adapter stopped
 
-        // Callback queries, commands, and numeric permission shortcuts are
-        // lightweight — process inline (outside session lock).
-        // Regular messages use per-session locking for concurrency.
+        const slashCommand = msg.text.trim().startsWith('/');
+
+        // Permission and stop controls must run inline because an active turn
+        // may be waiting for them. Other slash commands can perform slow I/O,
+        // so dispatch them asynchronously without blocking unrelated chats.
         //
         // IMPORTANT: numeric shortcuts (1/2/3) for feishu/qq MUST run outside
         // the session lock. The current session is blocked waiting for the
         // permission to be resolved; if "1" enters the session lock queue it
         // deadlocks (permission waits for "1", "1" waits for lock release).
         if (
-          msg.callbackData ||
-          msg.text.trim().startsWith('/') ||
-          isNaturalStop(msg.text) ||
-          isAnnouncementRefresh(msg.text) ||
-          isNumericPermissionShortcut(adapter.channelType, msg.text.trim(), msg.address.chatId)
+          isImmediateControlMessage(adapter, msg)
         ) {
           await handleMessage(adapter, msg);
+        } else if (slashCommand) {
+          const lockKey = commandLockKey(msg);
+          processWithSessionLock(lockKey, () =>
+            handleMessage(adapter, msg),
+          ).catch(err => {
+            console.error(`[bridge-manager] Command ${lockKey.slice(0, 32)} error:`, formatBridgeError(err));
+          });
         } else {
           const binding = router.resolve(msg.address);
           // Fire-and-forget into session lock — loop continues to accept
@@ -1621,4 +1641,6 @@ export const _testOnly = {
   getFeishuThreadId,
   getRealImChatId,
   formatBridgeError,
+  isImmediateControlMessage,
+  commandLockKey,
 };

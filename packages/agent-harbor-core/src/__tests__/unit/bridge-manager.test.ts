@@ -111,6 +111,41 @@ describe('bridge-manager session locks', () => {
   });
 });
 
+describe('slash command dispatch', () => {
+  const adapter = { channelType: 'feishu' } as unknown as BaseChannelAdapter;
+  const message = (text: string, chatId = 'chat-1', sessionKey?: string) => ({
+    messageId: 'message-1',
+    address: { channelType: 'feishu', chatId, sessionKey },
+    text,
+    timestamp: Date.now(),
+  });
+
+  it('keeps permission and stop controls on the immediate path', async () => {
+    const { _testOnly } = await import('../../lib/bridge/bridge-manager');
+    assert.equal(_testOnly.isImmediateControlMessage(adapter, message('/perm allow request-1')), true);
+    assert.equal(_testOnly.isImmediateControlMessage(adapter, message('/stop')), true);
+    assert.equal(_testOnly.isImmediateControlMessage(adapter, message('停止任务')), true);
+  });
+
+  it('treats potentially slow slash commands as asynchronous work', async () => {
+    const { _testOnly } = await import('../../lib/bridge/bridge-manager');
+    assert.equal(_testOnly.isImmediateControlMessage(adapter, message('/new')), false);
+    assert.equal(_testOnly.isImmediateControlMessage(adapter, message('/sum')), false);
+    assert.equal(_testOnly.isImmediateControlMessage(adapter, message('/status')), false);
+  });
+
+  it('serializes commands by scoped chat while isolating other chats', async () => {
+    const { _testOnly } = await import('../../lib/bridge/bridge-manager');
+    assert.equal(_testOnly.commandLockKey(message('/new', 'chat-1')), 'command:chat-1');
+    assert.equal(_testOnly.commandLockKey(message('/sum', 'chat-1')), 'command:chat-1');
+    assert.equal(_testOnly.commandLockKey(message('/sum', 'chat-2')), 'command:chat-2');
+    assert.equal(
+      _testOnly.commandLockKey(message('/sum', 'chat-1', 'chat-1:thread:topic-1')),
+      'command:chat-1:thread:topic-1',
+    );
+  });
+});
+
 // ── Lifecycle tests ─────────────────────────────────────────
 
 describe('bridge-manager lifecycle', () => {
