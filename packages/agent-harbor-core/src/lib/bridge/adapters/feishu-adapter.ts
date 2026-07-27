@@ -95,7 +95,7 @@ export function formatThreadSize(bytes: number, advisoryBytes = getThreadAdvisor
   const display = megabytes < 10
     ? Number(megabytes.toFixed(1))
     : Math.round(megabytes);
-  const base = `Thread ${display} MB`;
+  const base = `🧵 Thread ${display} MB`;
   return bytes >= advisoryBytes
     ? `${base} · 记录较大，可考虑发送 /new`
     : base;

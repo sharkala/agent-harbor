@@ -25,10 +25,10 @@ describe('Feishu thread size footer', () => {
   });
 
   it('formats normal and advisory sizes', () => {
-    assert.equal(formatThreadSize(900 * 1024, 50 * 1024 * 1024), 'Thread 0.9 MB');
+    assert.equal(formatThreadSize(900 * 1024, 50 * 1024 * 1024), '🧵 Thread 0.9 MB');
     assert.equal(
       formatThreadSize(52 * 1024 * 1024, 50 * 1024 * 1024),
-      'Thread 52 MB · 记录较大，可考虑发送 /new',
+      '🧵 Thread 52 MB · 记录较大，可考虑发送 /new',
     );
   });
 
@@ -36,10 +36,10 @@ describe('Feishu thread size footer', () => {
     const card = JSON.parse(buildFinalCardJson('Done', [], {
       status: '✅ Completed',
       elapsed: '2m 13s',
-      threadSize: 'Thread 12 MB',
+      threadSize: '🧵 Thread 12 MB',
     }));
     const markdown = card.body.elements.filter((element: { tag: string }) => element.tag === 'markdown');
-    assert.equal(markdown.at(-1).content, 'Thread 12 MB');
+    assert.equal(markdown.at(-1).content, '🧵 Thread 12 MB');
     assert.equal(markdown.at(-1).text_size, 'notation');
   });
 });
