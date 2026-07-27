@@ -85,6 +85,8 @@ It refreshes on first use, every 24 hours, on `/new`, or when the user says `刷
 
 `/new` creates a bounded same-chat handoff using at most 12 recent messages and 24,000 characters. If the handoff is ambiguous, ask the user what to continue.
 
+On Feishu, `/sum [optional requirement]` does not create a Session. It first attempts read-only Lark CLI retrieval of the current group's live announcement, metadata, and up to 100 recent messages in the current group/topic, then cleans low-information and duplicate entries and generates a fixed-section handoff. Adapter/profile/Session data are best-effort fallbacks, and missing sources must be stated instead of guessed.
+
 ## Diagnosis
 
 Use `scripts/doctor.sh`, then narrow the problem with `references/troubleshooting.md`. Common checks include configuration presence, CLI availability, build freshness, WebSocket readiness, Feishu permissions/callbacks, and current-chat binding state.

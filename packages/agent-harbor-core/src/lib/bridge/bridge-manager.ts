@@ -8,6 +8,8 @@
  */
 
 import type { BridgeStatus, ChannelBinding, InboundMessage, OutboundMessage, StreamingPreviewState, ToolCallInfo } from './types.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createAdapter, getRegisteredTypes } from './channel-adapter.js';
 import type { BaseChannelAdapter } from './channel-adapter.js';
 // Side-effect import: triggers self-registration of all adapter factories
@@ -37,6 +39,11 @@ import {
 } from './feishu-agent-profile.js';
 
 const GLOBAL_KEY = '__bridge_manager__';
+const execFileAsync = promisify(execFile);
+const SUM_MAX_RAW_MESSAGES = 100;
+const SUM_MAX_EFFECTIVE_MESSAGES = 40;
+const SUM_MAX_SOURCE_CHARS = 40_000;
+const SUM_MAX_ANNOUNCEMENT_CHARS = 12_000;
 
 // ── Streaming preview helpers ──────────────────────────────────
 
@@ -174,14 +181,322 @@ function summaryPromptForCommand(text: string): string | null {
   const match = text.match(/^\/(?:sum|summary)(?:@[^\s]+)?(?:\s+([\s\S]*))?$/i);
   if (!match) return null;
   const extra = match[1]?.trim();
+  return summaryFramework(extra);
+}
+
+type SummarySourceStatus = 'lark-cli-live' | 'adapter-live' | 'cache' | 'unavailable';
+
+type LarkHistoryMessage = {
+  content?: unknown;
+  create_time?: string;
+  deleted?: boolean;
+  message_id?: string;
+  msg_type?: string;
+  sender?: { name?: string; sender_type?: string };
+};
+
+type SummaryEvidence = {
+  prompt: string;
+  announcementStatus: SummarySourceStatus;
+  historyStatus: 'lark-cli-live' | 'bridge-memory' | 'unavailable';
+  rawHistoryCount: number;
+  effectiveHistoryCount: number;
+};
+
+function larkCliExecutable(): string {
+  return process.env.AGENT_HARBOR_LARK_CLI_PATH || 'lark-cli';
+}
+
+async function runLarkCli(args: string[]): Promise<unknown> {
+  const { stdout } = await execFileAsync(larkCliExecutable(), args, {
+    env: process.env,
+    timeout: 12_000,
+    maxBuffer: 6 * 1024 * 1024,
+  });
+  return JSON.parse(String(stdout || '{}'));
+}
+
+function larkData(payload: unknown): Record<string, any> {
+  if (!payload || typeof payload !== 'object') return {};
+  const record = payload as Record<string, any>;
+  return record.data && typeof record.data === 'object' ? record.data : record;
+}
+
+function getFeishuThreadId(msg: InboundMessage): string | null {
+  const raw = msg.raw as { message?: { thread_id?: unknown }; thread_id?: unknown } | undefined;
+  const candidate = raw?.message?.thread_id ?? raw?.thread_id;
+  if (typeof candidate === 'string' && candidate.trim()) return candidate;
+  const scoped = msg.address.sessionKey || msg.address.chatId;
+  const marker = scoped.indexOf(':thread:');
+  return marker >= 0 ? scoped.slice(marker + ':thread:'.length) || null : null;
+}
+
+async function readLarkAnnouncement(chatId: string): Promise<string | null> {
+  try {
+    const payload = await runLarkCli([
+      'api', 'GET', `/open-apis/im/v1/chats/${chatId}/announcement`,
+      '--as', 'user', '--format', 'json',
+    ]);
+    const content = larkData(payload).content;
+    if (typeof content === 'string' && content.trim()) return content;
+  } catch {
+    // Rich-text announcements may not be readable through the legacy IM API.
+  }
+
+  // Rich-text announcements may expose their text only through docx blocks.
+  const blocksPayload = await runLarkCli([
+    'api', 'GET', `/open-apis/docx/v1/chats/${chatId}/announcement/blocks`,
+    '--as', 'user', '--params', JSON.stringify({ page_size: 500 }), '--format', 'json',
+  ]);
+  const textParts: string[] = [];
+  const visit = (value: unknown, key = ''): void => {
+    if (typeof value === 'string') {
+      if (key === 'content' && value.trim()) textParts.push(value.trim());
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (value && typeof value === 'object') {
+      for (const [childKey, child] of Object.entries(value)) visit(child, childKey);
+    }
+  };
+  visit(larkData(blocksPayload).items || larkData(blocksPayload));
+  return textParts.length > 0 ? Array.from(new Set(textParts)).join('\n') : null;
+}
+
+async function readLarkChatInfo(chatId: string): Promise<{ name?: string; description?: string }> {
+  const payload = await runLarkCli([
+    'im', 'chats', 'get', '--as', 'user', '--chat-id', chatId, '--format', 'json',
+  ]);
+  const data = larkData(payload);
+  return {
+    name: typeof data.name === 'string' ? data.name : undefined,
+    description: typeof data.description === 'string' ? data.description : undefined,
+  };
+}
+
+function larkMessages(payload: unknown): LarkHistoryMessage[] {
+  const data = larkData(payload);
+  const messages = data.messages || data.items;
+  return Array.isArray(messages) ? messages : [];
+}
+
+async function readLarkHistory(chatId: string, threadId: string | null): Promise<LarkHistoryMessage[]> {
+  if (threadId) {
+    const payload = await runLarkCli([
+      'im', '+threads-messages-list', '--as', 'user', '--thread', threadId,
+      '--page-size', String(SUM_MAX_RAW_MESSAGES), '--order', 'desc',
+      '--no-reactions', '--format', 'json',
+    ]);
+    return larkMessages(payload).slice(0, SUM_MAX_RAW_MESSAGES);
+  }
+
+  const messages: LarkHistoryMessage[] = [];
+  let pageToken = '';
+  while (messages.length < SUM_MAX_RAW_MESSAGES) {
+    const args = [
+      'im', '+chat-messages-list', '--as', 'user', '--chat-id', chatId,
+      '--order', 'desc', '--page-size', '50', '--no-reactions', '--format', 'json',
+    ];
+    if (pageToken) args.push('--page-token', pageToken);
+    const payload = await runLarkCli(args);
+    const data = larkData(payload);
+    messages.push(...larkMessages(payload));
+    const next = data.page_token;
+    if (!data.has_more || typeof next !== 'string' || !next || next === pageToken) break;
+    pageToken = next;
+  }
+  return messages.slice(0, SUM_MAX_RAW_MESSAGES);
+}
+
+function historyMessageText(message: LarkHistoryMessage): string {
+  let content = message.content;
+  if (typeof content === 'string') {
+    try {
+      const parsed = JSON.parse(content);
+      content = parsed?.text ?? parsed?.content ?? content;
+    } catch {
+      // Shortcut output may already contain plain text.
+    }
+  }
+  if (Array.isArray(content)) {
+    content = content.flat(Infinity).map((item: any) => item?.text || '').filter(Boolean).join(' ');
+  }
+  return typeof content === 'string' ? content : '';
+}
+
+function cleanSummaryHistory(messages: LarkHistoryMessage[]): string[] {
+  const seen = new Set<string>();
+  const cleaned = messages
+    .filter((message) => !message.deleted)
+    .sort((a, b) => Number(a.create_time || 0) - Number(b.create_time || 0))
+    .map((message) => {
+      const sender = message.sender?.name?.trim();
+      let text = compactHandoffPreviewEntry(historyMessageText(message), 1_500)
+        .replace(/^\|\s*[^:：]{1,80}[:：]\s*/, '')
+        .trim();
+      if (!text || /^\/(?:sum|summary|new|status)(?:@\S+)?(?:\s|$)/i.test(text)) return '';
+      if (/^(?:好|好的|收到|确认|可以|继续|明白|ok|okay|done|yes|no)[。.!！]?$/i.test(text)) return '';
+      if (/^(?:✅|❌|🛑)?\s*(?:Completed|Error|Stopped)\s*[·|]/i.test(text)) return '';
+      const key = text.toLowerCase().replace(/\s+/g, ' ');
+      if (seen.has(key)) return '';
+      seen.add(key);
+      if (sender) text = `${sender}: ${text}`;
+      return text;
+    })
+    .filter(Boolean);
+  return cleaned.slice(-SUM_MAX_EFFECTIVE_MESSAGES);
+}
+
+function summaryFramework(extra?: string): string {
   return [
-    '请为当前 Thread 生成一份可直接交给新 Thread 的中文交接总结，并作为正常回复完整输出。',
-    '只总结当前 IM 群或话题内仍然有效的工作上下文，不要创建新 Thread，也不要执行后续任务。',
-    '保留：当前目标、已完成及验证结果、未完成事项与下一步、当前群特有的限制或决定、继续工作必需的文件路径、链接和标识。',
-    '静默忽略闲聊、重复确认、工具过程噪声、失败但已被替代的尝试，以及 bridge 通用安全规则。',
-    '不要要求用户确认；直接给出清晰、精炼、可复制的交接总结。',
-    ...(extra ? [`用户补充要求：${extra}`] : []),
+    '请基于下面提供的证据，为当前 Thread 生成一份可直接交给新 Thread 的中文交接总结。',
+    '只写证据中能够确认且仍然有效的事实；没有证据的字段写“无已确认内容”，禁止用模板话术补齐。',
+    '不要创建新 Thread，不要执行后续任务，不要总结交接机制本身，也不要把本条指令当作业务上下文。',
+    '静默忽略闲聊、重复确认、工具过程噪声、失败但已被替代的尝试和上一份总结里的空泛模板。',
+    '',
+    '必须严格使用以下章节：',
+    '# 当前 Thread 交接总结',
+    '## 1. 群身份（群名称、核心职责、工作区、常用技能/模型、常用文档、公告读取状态）',
+    '## 2. 当前有效目标（区分主任务与次要任务）',
+    '## 3. 已完成及验证结果（写明验证方式、路径、链接或提交标识）',
+    '## 4. 正在进行与未完成事项（当前状态、阻塞点、缺失信息）',
+    '## 5. 已确认的决定（采纳、否决及已失效方案）',
+    '## 6. 下一步（按顺序说明动作、执行者和是否需要用户决定）',
+    '## 7. 当前群特有规则（必须遵守和明确禁止的事项）',
+    '## 8. 继续工作必需的资源（路径、链接、仓库、分支、Commit、非敏感标识）',
+    '## 9. 本次取数情况（公告来源、消息范围、原始/有效条数、Session 条数和缺失信息）',
+    ...(extra ? ['', `用户补充要求：${extra}`] : []),
   ].join('\n');
+}
+
+async function profileFromLiveAnnouncement(
+  adapter: BaseChannelAdapter,
+  msg: InboundMessage,
+): Promise<{ profile: FeishuAgentProfile | null; content: string; status: SummarySourceStatus }> {
+  const chatId = getRealImChatId(msg);
+  const existing = await getFeishuAgentProfile(chatId);
+  try {
+    const content = await readLarkAnnouncement(chatId);
+    if (content) {
+      const profile = parseFeishuAgentProfile(chatId, content);
+      await saveFeishuAgentProfile(profile);
+      return { profile, content, status: 'lark-cli-live' };
+    }
+  } catch (err) {
+    console.warn('[bridge-manager] Lark CLI announcement read failed; trying adapter:', formatBridgeError(err));
+  }
+
+  if (adapter.getChatAnnouncement) {
+    try {
+      const announcement = await adapter.getChatAnnouncement(chatId);
+      if (announcement?.content) {
+        const profile = parseFeishuAgentProfile(chatId, announcement.content, {
+          revision: announcement.revision,
+          updatedAt: announcement.updatedAt,
+        });
+        await saveFeishuAgentProfile(profile);
+        return { profile, content: announcement.content, status: 'adapter-live' };
+      }
+    } catch (err) {
+      console.warn('[bridge-manager] Adapter announcement read failed; trying cache:', formatBridgeError(err));
+    }
+  }
+
+  return existing
+    ? { profile: existing, content: '', status: 'cache' }
+    : { profile: null, content: '', status: 'unavailable' };
+}
+
+async function buildSummaryEvidencePrompt(
+  adapter: BaseChannelAdapter,
+  msg: InboundMessage,
+  commandText: string,
+): Promise<SummaryEvidence> {
+  const commandMatch = commandText.match(/^\/(?:sum|summary)(?:@[^\s]+)?(?:\s+([\s\S]*))?$/i);
+  const extra = commandMatch?.[1]?.trim();
+  const chatId = getRealImChatId(msg);
+  const threadId = getFeishuThreadId(msg);
+  const { store } = getBridgeContext();
+  const binding = router.resolve(msg.address);
+
+  const historyPromise = readLarkHistory(chatId, threadId)
+    .then((messages) => ({ messages, status: 'lark-cli-live' as const }))
+    .catch((err) => ({ messages: [] as LarkHistoryMessage[], status: 'unavailable' as const, error: err }));
+  const [announcementResult, chatInfoResult, liveHistory] = await Promise.all([
+    profileFromLiveAnnouncement(adapter, msg),
+    readLarkChatInfo(chatId).catch((): { name?: string; description?: string } => ({})),
+    historyPromise,
+  ]);
+
+  let rawHistory = liveHistory.messages;
+  let historyStatus: SummaryEvidence['historyStatus'] = liveHistory.status;
+  if (liveHistory.status === 'unavailable') {
+    console.warn(
+      '[bridge-manager] Lark CLI history read failed; using bridge memory:',
+      formatBridgeError('error' in liveHistory ? liveHistory.error : 'unknown Lark CLI error'),
+    );
+    const recent = getState().recentInboundByRoute.get(inboundRouteKey(msg)) || [];
+    rawHistory = recent.map((content) => ({ content, msg_type: 'text' }));
+    if (rawHistory.length > 0) historyStatus = 'bridge-memory';
+  }
+  const effectiveHistory = cleanSummaryHistory(rawHistory);
+
+  const sessionMessages = store.getMessages(binding.codepilotSessionId, { limit: 50 }).messages
+    .map((entry) => {
+      const text = compactHandoffPreviewEntry(String(entry.content), 1_500);
+      return text ? `${entry.role}: ${text}` : '';
+    })
+    .filter((entry) => entry && !/^\w+:\s*\/(?:sum|summary)(?:\s|$)/i.test(entry))
+    .slice(-30);
+
+  const timestamps = rawHistory
+    .map((message) => Number(message.create_time || 0))
+    .filter((value) => Number.isFinite(value) && value > 0)
+    .map((value) => new Date(value > 10_000_000_000 ? value : value * 1_000));
+  const coverage = timestamps.length > 0
+    ? `${timestamps.reduce((a, b) => a < b ? a : b).toISOString()} 至 ${timestamps.reduce((a, b) => a > b ? a : b).toISOString()}`
+    : '时间不可用';
+
+  const profileContext = announcementResult.profile
+    ? buildFeishuAgentContext(announcementResult.profile)
+    : '(无可用群 profile)';
+  const announcementEvidence = announcementResult.content
+    ? announcementResult.content.slice(0, SUM_MAX_ANNOUNCEMENT_CHARS)
+    : announcementResult.status === 'cache'
+      ? '(实时公告读取失败；以下仅提供缓存后的结构化 profile)'
+      : '(公告不可用)';
+  const sourceMaterial = [
+    '[证据 A：当前群身份]',
+    `群名称：${chatInfoResult.name || '(未获取)'}`,
+    `群描述：${chatInfoResult.description || '(未获取)'}`,
+    `群公告来源：${announcementResult.status}`,
+    profileContext,
+    '',
+    '[证据 B：最新群公告原文]',
+    announcementEvidence,
+    '',
+    '[证据 C：当前群／话题近期有效消息]',
+    `历史来源：${historyStatus}`,
+    `范围：${threadId ? `当前话题 ${threadId}` : `当前群最近最多 ${SUM_MAX_RAW_MESSAGES} 条`}`,
+    `覆盖时间：${coverage}`,
+    `原始 ${rawHistory.length} 条，清洗后 ${effectiveHistory.length} 条`,
+    ...(effectiveHistory.length > 0 ? effectiveHistory : ['(无有效消息)']),
+    '',
+    '[证据 D：当前 bridge Session 有效上下文]',
+    `Session 消息：${sessionMessages.length} 条`,
+    ...(sessionMessages.length > 0 ? sessionMessages : ['(无有效 Session 消息)']),
+  ].join('\n').slice(0, SUM_MAX_SOURCE_CHARS);
+
+  return {
+    prompt: `${summaryFramework(extra)}\n\n${sourceMaterial}`,
+    announcementStatus: announcementResult.status,
+    historyStatus,
+    rawHistoryCount: rawHistory.length,
+    effectiveHistoryCount: effectiveHistory.length,
+  };
 }
 
 interface SessionHandoff {
@@ -666,9 +981,17 @@ async function handleMessage(
   }
 
   const rawText = msg.text.trim();
-  const summaryPrompt = summaryPromptForCommand(rawText);
+  let summaryPrompt = summaryPromptForCommand(rawText);
   const hasAttachments = msg.attachments && msg.attachments.length > 0;
   if (rawText) rememberInboundMessage(msg);
+
+  if (summaryPrompt && adapter.channelType === 'feishu') {
+    try {
+      summaryPrompt = (await buildSummaryEvidencePrompt(adapter, msg, rawText)).prompt;
+    } catch (err) {
+      console.warn('[bridge-manager] Feishu summary evidence collection failed; using current session only:', formatBridgeError(err));
+    }
+  }
 
   if (isNaturalStop(rawText)) {
     const binding = router.resolve(msg.address);
@@ -1293,6 +1616,9 @@ export const _testOnly = {
   handleMessage,
   collectNewSessionHandoff,
   summaryPromptForCommand,
+  cleanSummaryHistory,
+  buildSummaryEvidencePrompt,
+  getFeishuThreadId,
   getRealImChatId,
   formatBridgeError,
 };

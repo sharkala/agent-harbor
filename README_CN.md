@@ -13,7 +13,7 @@ Agent Harbor 把 Claude Code 或 Codex 接入飞书/Lark、Telegram、Discord、
 - **群公告 Agent 配置**：群公告可以指定工作区、主要职责、优先技能、模型和常用飞书文档。
 - **可选话题隔离**：开启 `CTI_FEISHU_TOPIC_SESSIONS=true` 后，每个飞书话题/thread 使用独立 Session，回复仍发往真实父群。
 - **Codex 运行控制**：支持指定 Codex CLI、沙箱、网络、15 分钟空闲等待、整轮超时和超大 thread 保护。
-- **飞书体验**：CardKit v2 流式卡片、附件、真实 mention、权限操作和自然语言 Stop。
+- **飞书体验**：CardKit v1 流式/降级卡片、附件、真实 mention、权限操作和自然语言 Stop。
 - **五个平台、两套运行时**：飞书、Telegram、Discord、QQ、微信；Claude Code、Codex 或自动选择。
 
 ## 工作方式
@@ -30,7 +30,7 @@ Agent Harbor 把 Claude Code 或 Codex 接入飞书/Lark、Telegram、Discord、
 
 ## 安装
 
-需要 Node.js 20+，以及已经登录的 Claude Code CLI 或 Codex CLI。
+需要 Node.js 20+，以及已经登录的 Claude Code CLI 或 Codex CLI。若要使用信息最完整的飞书 `/sum` 交接，建议另外安装并登录 Lark CLI；不可用时会自动降级到机器人 Adapter 和本地 profile 缓存。
 
 ```bash
 git clone https://github.com/sharkala/agent-harbor.git
@@ -61,12 +61,15 @@ bash scripts/install-codex.sh --link
 
 群里第一次发消息时，Harbor 会读取公告并在本地保存结构化 Agent Profile。之后每 24 小时自动刷新一次；使用 `/new` 或发送“刷新群公告”也会立即重读。Agent 仍可使用全部已安装技能，“优先技能”只表示本群常用技能，不是限制名单。
 
+飞书中的 `/sum [可选补充要求]` 会通过只读 Lark CLI 实时读取当前群公告、群信息，以及当前群或话题最近最多 100 条消息。系统会先过滤低信息确认、重复消息、命令、状态卡和工具过程，再按固定章节生成交接；如果 Lark CLI 无法读取，则依次使用机器人 Adapter、缓存 profile、bridge 内存和当前 Session，并在总结中明确标注实际取数来源。
+
 公告中的常用文档只保存名称、链接和用途。标为“项目总说明、执行规范、必读”的文档会作为启动必读，其余文档只在任务需要时打开。公告没有指定工作区时，使用 `CTI_FEISHU_AGENT_DEFAULT_WORKSPACE`，再没有则使用当前用户主目录。
 
 ## Session 安全规则
 
 - `/stop`、`Stop`、`停止任务`、Error、空闲超时、整轮超时：只停止当前输出，保留 Session。
 - `/new [可选绝对路径]`：唯一正常换 Session 的入口。
+- `/sum [可选补充要求]`：总结当前飞书群或话题，但不创建新 Session。
 - `/new` 最多读取当前 Session 最近 12 条消息，交接内容最多 24,000 字符，绝不读取其他群。
 - Codex thread 文件过大时会提示用户主动 `/new`，不会静默清空或自动换绑。
 
@@ -85,6 +88,7 @@ bash scripts/install-codex.sh --link
 | `CTI_CODEX_NETWORK_ACCESS` | Codex 网络策略 | 运行时默认 |
 | `CTI_FEISHU_AGENT_DEFAULT_WORKSPACE` | 群默认工作区 | 用户主目录 |
 | `CTI_FEISHU_TOPIC_SESSIONS` | 隔离飞书话题/thread Session | `false` |
+| `AGENT_HARBOR_LARK_CLI_PATH` | 飞书 `/sum` 实时取数使用的可选 Lark CLI 路径 | `lark-cli` |
 
 ## 开发验证
 

@@ -10,6 +10,9 @@
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { initBridgeContext } from '../../lib/bridge/context';
 import type { BridgeStore, LifecycleHooks } from '../../lib/bridge/host';
 import type { BaseChannelAdapter } from '../../lib/bridge/channel-adapter';
@@ -211,6 +214,78 @@ describe('/sum command', () => {
     const { _testOnly } = await import('../../lib/bridge/bridge-manager');
     assert.match(_testOnly.summaryPromptForCommand('/summary 保留文件路径') || '', /保留文件路径/);
     assert.equal(_testOnly.summaryPromptForCommand('/new'), null);
+  });
+
+  it('filters low-information, duplicate, command, and status messages', async () => {
+    const { _testOnly } = await import('../../lib/bridge/bridge-manager');
+    const cleaned = _testOnly.cleanSummaryHistory([
+      { content: '好的' },
+      { content: '/sum' },
+      { content: '✅ Completed · 2s' },
+      { content: '决定：使用新的发布流程' },
+      { content: '决定：使用新的发布流程' },
+    ]);
+    assert.deepEqual(cleaned, ['决定：使用新的发布流程']);
+  });
+
+  it('uses live Lark CLI announcement and history as Feishu summary evidence', async () => {
+    delete (globalThis as Record<string, unknown>)['__bridge_manager__'];
+    delete (globalThis as Record<string, unknown>)['__bridge_context__'];
+    const temp = mkdtempSync(join(tmpdir(), 'agent-harbor-lark-summary-'));
+    const cli = join(temp, 'lark-cli-mock');
+    writeFileSync(cli, `#!/usr/bin/env node
+const args = process.argv.slice(2).join(' ');
+let data;
+if (args.includes('/announcement')) data = { data: { content: '工作区：/tmp/project\\n群职责：维护发布流程' } };
+else if (args.includes('chats get')) data = { data: { name: '发布群', description: '发布协作' } };
+else data = { data: { messages: [
+  { content: JSON.stringify({ text: '好的' }), create_time: '1785000000000' },
+  { content: JSON.stringify({ text: '确认：下一步发布版本' }), create_time: '1785000060000' }
+] } };
+process.stdout.write(JSON.stringify(data));
+`);
+    chmodSync(cli, 0o755);
+    const previousCli = process.env.AGENT_HARBOR_LARK_CLI_PATH;
+    process.env.AGENT_HARBOR_LARK_CLI_PATH = cli;
+    try {
+      const store = createMinimalStore();
+      const session = { id: 'session-1', working_directory: '/tmp/project', model: '' };
+      const binding = {
+        id: 'binding-1', channelType: 'feishu', chatId: 'chat-1', codepilotSessionId: session.id,
+        sdkSessionId: '', workingDirectory: '/tmp/project', model: '', mode: 'code', active: true,
+        createdAt: '', updatedAt: '',
+      } as any;
+      store.getChannelBinding = () => binding;
+      store.getSession = () => session;
+      store.getMessages = () => ({ messages: [{ role: 'user', content: '当前任务：准备发布' }] });
+      initBridgeContext({
+        store,
+        llm: { streamChat: () => new ReadableStream() },
+        permissions: { resolvePendingPermission: () => false },
+        lifecycle: {},
+      });
+      const adapter = { channelType: 'feishu' } as unknown as BaseChannelAdapter;
+      const { _testOnly } = await import('../../lib/bridge/bridge-manager');
+      const result = await _testOnly.buildSummaryEvidencePrompt(adapter, {
+        messageId: 'm1',
+        address: { channelType: 'feishu', chatId: 'chat-1' },
+        text: '/sum',
+        timestamp: Date.now(),
+        raw: { message: { chat_id: 'chat-1' } },
+      }, '/sum');
+      assert.equal(result.announcementStatus, 'lark-cli-live');
+      assert.equal(result.historyStatus, 'lark-cli-live');
+      assert.equal(result.rawHistoryCount, 2);
+      assert.equal(result.effectiveHistoryCount, 1);
+      assert.match(result.prompt, /发布群/);
+      assert.match(result.prompt, /维护发布流程/);
+      assert.match(result.prompt, /确认：下一步发布版本/);
+      assert.match(result.prompt, /本次取数情况/);
+    } finally {
+      if (previousCli === undefined) delete process.env.AGENT_HARBOR_LARK_CLI_PATH;
+      else process.env.AGENT_HARBOR_LARK_CLI_PATH = previousCli;
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 });
 
