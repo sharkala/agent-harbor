@@ -145,6 +145,45 @@ function compactHandoffEntry(value: string, maxChars: number): string {
   return compact.length > maxChars ? `${compact.slice(0, maxChars - 3)}...` : compact;
 }
 
+function compactHandoffPreviewEntry(value: string, maxChars = 180): string {
+  let content = value.replace(/^(user|assistant):\s*/i, '').trim();
+  if (content.startsWith('[')) {
+    try {
+      const blocks = JSON.parse(content);
+      if (Array.isArray(blocks)) {
+        content = blocks
+          .filter((block) => block && typeof block === 'object' && block.type === 'text')
+          .map((block) => String(block.text || ''))
+          .join(' ');
+      }
+    } catch {
+      // Keep ordinary text that merely starts with a bracket.
+    }
+  }
+  content = content
+    .replace(/<\/?card>/gi, ' ')
+    .replace(/(?:✅|❌|🔄)\s*Tools?:[\s\S]*$/i, ' ')
+    .replace(/---\s*(?:✅|❌|🛑)[\s\S]*$/i, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return compactHandoffEntry(content, maxChars);
+}
+
+function summaryPromptForCommand(text: string): string | null {
+  const match = text.match(/^\/(?:sum|summary)(?:@[^\s]+)?(?:\s+([\s\S]*))?$/i);
+  if (!match) return null;
+  const extra = match[1]?.trim();
+  return [
+    '请为当前 Thread 生成一份可直接交给新 Thread 的中文交接总结，并作为正常回复完整输出。',
+    '只总结当前 IM 群或话题内仍然有效的工作上下文，不要创建新 Thread，也不要执行后续任务。',
+    '保留：当前目标、已完成及验证结果、未完成事项与下一步、当前群特有的限制或决定、继续工作必需的文件路径、链接和标识。',
+    '静默忽略闲聊、重复确认、工具过程噪声、失败但已被替代的尝试，以及 bridge 通用安全规则。',
+    '不要要求用户确认；直接给出清晰、精炼、可复制的交接总结。',
+    ...(extra ? [`用户补充要求：${extra}`] : []),
+  ].join('\n');
+}
+
 interface SessionHandoff {
   full: string;
   preview: string;
@@ -175,14 +214,16 @@ function collectNewSessionHandoff(
     '',
     'If the current task is ambiguous, ask the user what to continue instead of guessing.',
   ].join('\n').slice(0, 24_000);
-  const localPreview = localHistory.slice(-3).map((entry) => compactHandoffEntry(entry, 180));
-  const chatPreview = sameChatHistory.slice(-5).map((entry) => compactHandoffEntry(entry, 180));
+  const localPreview = localHistory.slice(-3).map((entry) => compactHandoffPreviewEntry(entry)).filter(Boolean);
+  const chatPreview = sameChatHistory.slice(-5).map((entry) => compactHandoffPreviewEntry(entry)).filter(Boolean);
   const preview = [
-    '<b>Handoff preview</b>',
-    '<b>Recent local context</b>',
-    ...(localPreview.length ? localPreview : ['(none)']).map(escapeHtml),
-    '<b>Recent messages in this chat/topic</b>',
-    ...(chatPreview.length ? chatPreview : ['(none)']).map(escapeHtml),
+    '<b>交接预览</b>',
+    `✅ 完整交接已保存 · 本地 ${localHistory.length} 条 · 同群 ${sameChatHistory.length} 条`,
+    '',
+    '<b>最近本地上下文</b>',
+    ...(localPreview.length ? localPreview : ['（无）']).map((entry) => `- ${escapeHtml(entry)}`),
+    '<b>当前群／话题最近消息</b>',
+    ...(chatPreview.length ? chatPreview : ['（无）']).map((entry) => `- ${escapeHtml(entry)}`),
   ].join('\n');
   return { full, preview };
 }
@@ -594,6 +635,22 @@ async function handleMessage(
 
   // Handle callback queries (permission buttons)
   if (msg.callbackData) {
+    if (msg.callbackData.startsWith('task:stop:')) {
+      const sessionId = msg.callbackData.slice('task:stop:'.length);
+      const taskAbort = getState().activeTasks.get(sessionId);
+      if (taskAbort) {
+        taskAbort.abort();
+        getState().activeTasks.delete(sessionId);
+      }
+      await deliver(adapter, {
+        address: msg.address,
+        text: taskAbort ? 'Stopping current task. The session is preserved.' : 'No task is currently running. The session is preserved.',
+        parseMode: 'plain',
+        replyToMessageId: msg.callbackMessageId || msg.messageId,
+      });
+      ack();
+      return;
+    }
     const handled = broker.handlePermissionCallback(msg.callbackData, msg.address.chatId, msg.callbackMessageId);
     if (handled) {
       // Send confirmation
@@ -609,6 +666,7 @@ async function handleMessage(
   }
 
   const rawText = msg.text.trim();
+  const summaryPrompt = summaryPromptForCommand(rawText);
   const hasAttachments = msg.attachments && msg.attachments.length > 0;
   if (rawText) rememberInboundMessage(msg);
 
@@ -740,14 +798,14 @@ async function handleMessage(
   }
 
   // Check for IM commands (before sanitization — commands are validated individually)
-  if (rawText.startsWith('/')) {
+  if (rawText.startsWith('/') && !summaryPrompt) {
     await handleCommand(adapter, msg, rawText);
     ack();
     return;
   }
 
   // Sanitize general message text before routing to conversation engine
-  const { text, truncated } = sanitizeInput(rawText);
+  const { text, truncated } = sanitizeInput(summaryPrompt || rawText);
   if (truncated) {
     console.warn(`[bridge-manager] Input truncated from ${rawText.length} to ${text.length} chars for chat ${msg.address.chatId}`);
     store.insertAuditLog({
@@ -778,7 +836,7 @@ async function handleMessage(
 
   // Notify adapter that message processing is starting (e.g., typing indicator)
   try {
-    adapter.onMessageStart?.(msg.address.chatId, msg.address.sessionKey);
+    adapter.onMessageStart?.(msg.address.chatId, binding.codepilotSessionId);
   } catch (err) {
     console.warn('[bridge-manager] Message start hook failed:', formatBridgeError(err));
   }
@@ -1020,6 +1078,7 @@ async function handleCommand(
         '',
         '<b>Commands:</b>',
         '/new [path] - Start new session',
+        '/sum [requirement] - Summarize this thread for handoff',
         '/bind &lt;session_id&gt; - Bind to existing session',
         '/cwd /path - Change working directory',
         '/mode plan|code|ask - Change mode',
@@ -1178,6 +1237,7 @@ async function handleCommand(
         '<b>Agent Harbor Commands</b>',
         '',
         '/new [path] - Start new session',
+        '/sum [requirement] - Summarize this thread for handoff',
         '/bind &lt;session_id&gt; - Bind to existing session',
         '/cwd /path - Change working directory',
         '/mode plan|code|ask - Change mode',
@@ -1232,6 +1292,7 @@ export function computeSdkSessionUpdate(
 export const _testOnly = {
   handleMessage,
   collectNewSessionHandoff,
+  summaryPromptForCommand,
   getRealImChatId,
   formatBridgeError,
 };

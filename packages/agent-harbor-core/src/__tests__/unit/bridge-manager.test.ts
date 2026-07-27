@@ -166,6 +166,24 @@ describe('bridge session handoff safety', () => {
     assert.ok(result.preview.includes('same chat &lt;message&gt;'));
   });
 
+  it('removes tool noise and image markdown from the visible handoff preview', async () => {
+    const store = createMinimalStore();
+    store.getMessages = () => ({
+      messages: [{ role: 'assistant', content: 'Useful result\n\n✅ Tools: Bash x 2\n![large](local.png)' }],
+    });
+    initBridgeContext({
+      store,
+      llm: { streamChat: () => new ReadableStream() },
+      permissions: { resolvePendingPermission: () => false },
+      lifecycle: {},
+    });
+    const { _testOnly } = await import('../../lib/bridge/bridge-manager');
+    const result = _testOnly.collectNewSessionHandoff('old', ['Current task'], null);
+    assert.match(result.preview, /Useful result/);
+    assert.doesNotMatch(result.preview, /Tools:|local\.png/);
+    assert.match(result.preview, /完整交接已保存/);
+  });
+
   it('prefers the real platform chat id over a scoped route', async () => {
     const { _testOnly } = await import('../../lib/bridge/bridge-manager');
     const chatId = _testOnly.getRealImChatId({
@@ -176,6 +194,23 @@ describe('bridge session handoff safety', () => {
       raw: { message: { chat_id: 'real-chat' } },
     });
     assert.equal(chatId, 'real-chat');
+  });
+});
+
+describe('/sum command', () => {
+  it('creates a handoff prompt without creating a new session', async () => {
+    const { _testOnly } = await import('../../lib/bridge/bridge-manager');
+    const prompt = _testOnly.summaryPromptForCommand('/sum');
+    assert.ok(prompt);
+    assert.match(prompt, /交接总结/);
+    assert.match(prompt, /不要创建新 Thread/);
+    assert.match(prompt, /静默忽略闲聊/);
+  });
+
+  it('accepts an optional requirement and ignores unrelated commands', async () => {
+    const { _testOnly } = await import('../../lib/bridge/bridge-manager');
+    assert.match(_testOnly.summaryPromptForCommand('/summary 保留文件路径') || '', /保留文件路径/);
+    assert.equal(_testOnly.summaryPromptForCommand('/new'), null);
   });
 });
 

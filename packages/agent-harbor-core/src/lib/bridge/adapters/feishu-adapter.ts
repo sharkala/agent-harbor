@@ -101,10 +101,11 @@ export function formatThreadSize(bytes: number, advisoryBytes = getThreadAdvisor
     : base;
 }
 
-/** State for an active CardKit v2 streaming card. */
+/** State for an active CardKit v1 streaming card. */
 interface FeishuCardState {
   cardId: string;
   messageId: string;
+  sessionId: string | null;
   sequence: number;
   startTime: number;
   toolCalls: ToolCallInfo[];
@@ -116,6 +117,9 @@ interface FeishuCardState {
 
 /** Streaming card throttle interval (ms). */
 const CARD_THROTTLE_MS = 200;
+const STREAM_FALLBACK_PREVIEW_MS = 15_000;
+const STREAM_FALLBACK_MIN_DELTA = 500;
+const STREAM_FALLBACK_MAX_CHARS = 1_800;
 
 /** Shape of the SDK's im.message.receive_v1 event data. */
 type FeishuMessageEventData = {
@@ -174,8 +178,14 @@ export class FeishuAdapter extends BaseChannelAdapter {
   private typingReactions = new Map<string, string>();
   /** Active streaming card state per chatId. */
   private activeCards = new Map<string, FeishuCardState>();
+  /** Session associated with the next card created for a chat. */
+  private cardSessionIds = new Map<string, string>();
   /** In-flight card creation promises per chatId — prevents duplicate creation. */
   private cardCreatePromises = new Map<string, Promise<boolean>>();
+  /** Chats using static-card previews because streaming card creation failed. */
+  private degradedStreamingChats = new Set<string>();
+  private streamFallbackLastSentAt = new Map<string, number>();
+  private streamFallbackLastText = new Map<string, string>();
 
   // ── Lifecycle ───────────────────────────────────────────────
 
@@ -277,7 +287,11 @@ export class FeishuAdapter extends BaseChannelAdapter {
       if (state.throttleTimer) clearTimeout(state.throttleTimer);
     }
     this.activeCards.clear();
+    this.cardSessionIds.clear();
     this.cardCreatePromises.clear();
+    this.degradedStreamingChats.clear();
+    this.streamFallbackLastSentAt.clear();
+    this.streamFallbackLastText.clear();
 
     // Clear state
     this.seenMessageIds.clear();
@@ -336,12 +350,13 @@ export class FeishuAdapter extends BaseChannelAdapter {
    * Add a "Typing" emoji reaction to the user's message and create streaming card.
    * Called by bridge-manager via onMessageStart().
    */
-  onMessageStart(chatId: string): void {
+  onMessageStart(chatId: string, sessionId?: string): void {
     const messageId = this.lastIncomingMessageId.get(chatId);
+    if (sessionId) this.cardSessionIds.set(chatId, sessionId);
 
     // Create streaming card (fire-and-forget — fallback to traditional if fails)
     if (messageId) {
-      this.createStreamingCard(chatId, messageId).catch(() => {});
+      this.createStreamingCard(chatId, messageId, sessionId).catch(() => {});
     }
 
     // Typing indicator (same as before)
@@ -424,30 +439,59 @@ export class FeishuAdapter extends BaseChannelAdapter {
     }
   }
 
-  // ── Streaming Card (CardKit v2) ────────────────────────────────
+  // ── Streaming Card (CardKit v1) ────────────────────────────────
 
   /**
    * Create a new streaming card and send it as a message.
    * Returns true if card was created successfully.
    */
-  private createStreamingCard(chatId: string, replyToMessageId?: string): Promise<boolean> {
+  private createStreamingCard(chatId: string, replyToMessageId?: string, sessionId?: string): Promise<boolean> {
     if (!this.restClient || this.activeCards.has(chatId)) return Promise.resolve(false);
 
     // In-flight guard: if creation is already in progress, return the existing promise
     const existing = this.cardCreatePromises.get(chatId);
     if (existing) return existing;
 
-    const promise = this._doCreateStreamingCard(chatId, replyToMessageId);
+    const promise = this._doCreateStreamingCard(chatId, replyToMessageId, sessionId || this.cardSessionIds.get(chatId));
     this.cardCreatePromises.set(chatId, promise);
     promise.finally(() => this.cardCreatePromises.delete(chatId));
     return promise;
   }
 
-  private async _doCreateStreamingCard(chatId: string, replyToMessageId?: string): Promise<boolean> {
+  private async _doCreateStreamingCard(chatId: string, replyToMessageId?: string, sessionId?: string): Promise<boolean> {
     if (!this.restClient) return false;
 
     try {
-      // Step 1: Create card via CardKit v2
+      const bodyElements: Array<Record<string, unknown>> = [{
+        tag: 'markdown',
+        content: '💭 Thinking...',
+        text_align: 'left',
+        text_size: 'normal',
+        element_id: 'streaming_content',
+      }];
+      if (sessionId) {
+        bodyElements.push(
+          { tag: 'hr' },
+          {
+            tag: 'column_set',
+            flex_mode: 'none',
+            horizontal_align: 'left',
+            columns: [{
+              tag: 'column',
+              width: 'auto',
+              elements: [{
+                tag: 'button',
+                text: { tag: 'plain_text', content: '停止当前任务' },
+                type: 'danger',
+                size: 'medium',
+                value: { callback_data: `task:stop:${sessionId}`, chatId },
+              }],
+            }],
+          },
+        );
+      }
+
+      // CardKit v1 is supported by the pinned Feishu SDK used by Agent Harbor.
       const cardBody = {
         schema: '2.0',
         config: {
@@ -456,22 +500,17 @@ export class FeishuAdapter extends BaseChannelAdapter {
           summary: { content: '思考中...' },
         },
         body: {
-          elements: [{
-            tag: 'markdown',
-            content: '💭 Thinking...',
-            text_align: 'left',
-            text_size: 'normal',
-            element_id: 'streaming_content',
-          }],
+          elements: bodyElements,
         },
       };
 
-      const createResp = await (this.restClient as any).cardkit.v2.card.create({
+      const createResp = await (this.restClient as any).cardkit.v1.card.create({
         data: { type: 'card_json', data: JSON.stringify(cardBody) },
       });
       const cardId = createResp?.data?.card_id;
       if (!cardId) {
         console.warn('[feishu-adapter] Card create returned no card_id');
+        this.markStreamingDegraded(chatId);
         return false;
       }
 
@@ -497,6 +536,7 @@ export class FeishuAdapter extends BaseChannelAdapter {
       const messageId = msgResp?.data?.message_id;
       if (!messageId) {
         console.warn('[feishu-adapter] Card message send returned no message_id');
+        this.markStreamingDegraded(chatId);
         return false;
       }
 
@@ -504,6 +544,7 @@ export class FeishuAdapter extends BaseChannelAdapter {
       this.activeCards.set(chatId, {
         cardId,
         messageId,
+        sessionId: sessionId || null,
         sequence: 0,
         startTime: Date.now(),
         toolCalls: [],
@@ -517,8 +558,51 @@ export class FeishuAdapter extends BaseChannelAdapter {
       return true;
     } catch (err) {
       console.warn('[feishu-adapter] Failed to create streaming card:', err instanceof Error ? err.message : err);
+      this.markStreamingDegraded(chatId);
       return false;
     }
+  }
+
+  private markStreamingDegraded(chatId: string): void {
+    if (this.degradedStreamingChats.has(chatId)) return;
+    this.degradedStreamingChats.add(chatId);
+    const notice = 'Streaming card unavailable. The task is still running and will continue with stable card updates.';
+    this.sendAsCardKit1Static(chatId, notice, {
+      title: 'Stable card mode',
+      template: 'orange',
+      summary: 'Stable card mode',
+    }).then((result) => {
+      if (!result.ok) return this.sendAsPost(chatId, notice);
+      return result;
+    }).catch((err) => {
+      console.warn('[feishu-adapter] Streaming fallback notice failed:', err instanceof Error ? err.message : err);
+    });
+  }
+
+  private sendStreamingFallbackPreview(chatId: string, fullText: string): void {
+    const text = fullText.trim();
+    if (!text || !this.restClient) return;
+    const lastText = this.streamFallbackLastText.get(chatId) || '';
+    if (text === lastText) return;
+    const now = Date.now();
+    const lastSentAt = this.streamFallbackLastSentAt.get(chatId) || 0;
+    const delta = text.length - lastText.length;
+    if (lastSentAt > 0 && now - lastSentAt < STREAM_FALLBACK_PREVIEW_MS && delta < STREAM_FALLBACK_MIN_DELTA) return;
+    const preview = text.length > STREAM_FALLBACK_MAX_CHARS
+      ? `...${text.slice(-STREAM_FALLBACK_MAX_CHARS)}`
+      : text;
+    this.streamFallbackLastText.set(chatId, text);
+    this.streamFallbackLastSentAt.set(chatId, now);
+    this.sendAsCardKit1Static(chatId, preview, {
+      title: 'Task progress',
+      template: 'blue',
+      summary: 'Task progress',
+    }).then((result) => {
+      if (!result.ok) return this.sendAsPost(chatId, `Task progress:\n\n${preview}`);
+      return result;
+    }).catch((err) => {
+      console.warn('[feishu-adapter] Streaming fallback preview failed:', err instanceof Error ? err.message : err);
+    });
   }
 
   /**
@@ -568,7 +652,7 @@ export class FeishuAdapter extends BaseChannelAdapter {
     const cardId = state.cardId;
 
     // Fire-and-forget — streaming updates are non-critical
-    (this.restClient as any).cardkit.v2.card.streamContent({
+    (this.restClient as any).cardkit.v1.cardElement.content({
       path: { card_id: cardId },
       data: { content, sequence: seq },
     }).then(() => {
@@ -616,19 +700,25 @@ export class FeishuAdapter extends BaseChannelAdapter {
     try {
       // Step 1: Close streaming mode
       state.sequence++;
-      await (this.restClient as any).cardkit.v2.card.settings.streamingMode.set({
+      await (this.restClient as any).cardkit.v1.card.settings({
         path: { card_id: state.cardId },
-        data: { streaming_mode: false, sequence: state.sequence },
+        data: {
+          settings: JSON.stringify({ streaming_mode: false }),
+          sequence: state.sequence,
+        },
       });
 
       // Step 2: Build and apply final card
       const statusLabels: Record<string, string> = {
         completed: '✅ Completed',
-        interrupted: '⚠️ Interrupted',
+        interrupted: '🛑 Stopped',
         error: '❌ Error',
       };
       const elapsedMs = Date.now() - state.startTime;
-      const binding = getBridgeContext().store.getChannelBinding('feishu', sessionKey || chatId);
+      const binding = getBridgeContext().store.getChannelBinding('feishu', sessionKey || chatId)
+        || getBridgeContext().store.listChannelBindings('feishu')
+          .find((candidate) => candidate.codepilotSessionId === state.sessionId)
+        || null;
       const transcriptBytes = binding?.sdkSessionId
         ? codexThreadTranscriptBytes(binding.sdkSessionId)
         : null;
@@ -638,12 +728,15 @@ export class FeishuAdapter extends BaseChannelAdapter {
         threadSize: transcriptBytes === null ? null : formatThreadSize(transcriptBytes),
       };
 
-      const finalCardJson = buildFinalCardJson(responseText, state.toolCalls, footer);
+      const finalCardJson = buildFinalCardJson(responseText || state.pendingText || '', state.toolCalls, footer);
 
       state.sequence++;
-      await (this.restClient as any).cardkit.v2.card.update({
+      await (this.restClient as any).cardkit.v1.card.update({
         path: { card_id: state.cardId },
-        data: { type: 'card_json', data: finalCardJson, sequence: state.sequence },
+        data: {
+          card: { type: 'card_json', data: finalCardJson },
+          sequence: state.sequence,
+        },
       });
 
       console.log(`[feishu-adapter] Card finalized: cardId=${state.cardId}, status=${status}, elapsed=${formatElapsed(elapsedMs)}`);
@@ -653,6 +746,10 @@ export class FeishuAdapter extends BaseChannelAdapter {
       return false;
     } finally {
       this.activeCards.delete(chatId);
+      this.cardSessionIds.delete(chatId);
+      this.degradedStreamingChats.delete(chatId);
+      this.streamFallbackLastSentAt.delete(chatId);
+      this.streamFallbackLastText.delete(chatId);
     }
   }
 
@@ -661,6 +758,10 @@ export class FeishuAdapter extends BaseChannelAdapter {
    */
   private cleanupCard(chatId: string): void {
     this.cardCreatePromises.delete(chatId);
+    this.cardSessionIds.delete(chatId);
+    this.degradedStreamingChats.delete(chatId);
+    this.streamFallbackLastSentAt.delete(chatId);
+    this.streamFallbackLastText.delete(chatId);
     const state = this.activeCards.get(chatId);
     if (!state) return;
     if (state.throttleTimer) {
@@ -684,10 +785,16 @@ export class FeishuAdapter extends BaseChannelAdapter {
    */
   onStreamText(chatId: string, fullText: string): void {
     if (!this.activeCards.has(chatId)) {
+      if (this.degradedStreamingChats.has(chatId)) {
+        this.sendStreamingFallbackPreview(chatId, fullText);
+        return;
+      }
       // Card should have been created by onMessageStart, but create lazily if not
       const messageId = this.lastIncomingMessageId.get(chatId);
-      this.createStreamingCard(chatId, messageId).then((ok) => {
+      const sessionId = this.cardSessionIds.get(chatId);
+      this.createStreamingCard(chatId, messageId, sessionId).then((ok) => {
         if (ok) this.updateCardContent(chatId, fullText);
+        else this.sendStreamingFallbackPreview(chatId, fullText);
       }).catch(() => {});
       return;
     }
@@ -704,7 +811,18 @@ export class FeishuAdapter extends BaseChannelAdapter {
     responseText: string,
     sessionKey?: string,
   ): Promise<boolean> {
-    return this.finalizeCard(chatId, status, responseText, sessionKey);
+    const finalized = await this.finalizeCard(chatId, status, responseText, sessionKey);
+    if (finalized) return true;
+    if (!this.degradedStreamingChats.has(chatId) || !responseText.trim()) return false;
+    const title = status === 'completed' ? 'Task completed' : status === 'interrupted' ? 'Task stopped' : 'Task error';
+    const template = status === 'completed' ? 'green' : status === 'interrupted' ? 'orange' : 'red';
+    const result = await this.sendAsCardKit1Static(chatId, responseText, { title, template, summary: title });
+    if (result.ok) {
+      this.degradedStreamingChats.delete(chatId);
+      this.streamFallbackLastSentAt.delete(chatId);
+      this.streamFallbackLastText.delete(chatId);
+    }
+    return result.ok;
   }
 
   // ── Send ────────────────────────────────────────────────────
@@ -762,11 +880,65 @@ export class FeishuAdapter extends BaseChannelAdapter {
       }
       console.warn('[feishu-adapter] Card send failed:', res?.msg, res?.code);
     } catch (err) {
-      console.warn('[feishu-adapter] Card send error, falling back to post:', err instanceof Error ? err.message : err);
+      console.warn('[feishu-adapter] Card send error, falling back to CardKit v1:', err instanceof Error ? err.message : err);
     }
 
-    // Fallback to post
+    const cardKitFallback = await this.sendAsCardKit1Static(chatId, text, {
+      title: 'Task result',
+      template: 'blue',
+      summary: 'Task result',
+    });
+    if (cardKitFallback.ok) return cardKitFallback;
     return this.sendAsPost(chatId, text);
+  }
+
+  private async sendAsCardKit1Static(
+    chatId: string,
+    text: string,
+    options: { title?: string; template?: string; summary?: string } = {},
+  ): Promise<SendResult> {
+    if (!this.restClient) return { ok: false, error: 'Feishu client not initialized' };
+    const cardBody: Record<string, unknown> = {
+      schema: '2.0',
+      config: {
+        wide_screen_mode: true,
+        summary: { content: options.summary || options.title || 'Task result' },
+      },
+      body: {
+        elements: [{
+          tag: 'markdown',
+          content: preprocessFeishuMarkdown(text).trim() || '(empty)',
+          text_align: 'left',
+          text_size: 'normal',
+        }],
+      },
+    };
+    if (options.title) {
+      cardBody.header = {
+        template: options.template || 'blue',
+        title: { tag: 'plain_text', content: options.title },
+      };
+    }
+    try {
+      const createResp = await (this.restClient as any).cardkit.v1.card.create({
+        data: { type: 'card_json', data: JSON.stringify(cardBody) },
+      });
+      const cardId = createResp?.data?.card_id;
+      if (!cardId) return { ok: false, error: 'CardKit v1 create returned no card_id' };
+      const res = await this.restClient.im.message.create({
+        params: { receive_id_type: 'chat_id' },
+        data: {
+          receive_id: chatId,
+          msg_type: 'interactive',
+          content: JSON.stringify({ type: 'card', data: { card_id: cardId } }),
+        },
+      });
+      return res?.data?.message_id
+        ? { ok: true, messageId: res.data.message_id }
+        : { ok: false, error: res?.msg || 'CardKit v1 send failed' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'CardKit v1 send failed' };
+    }
   }
 
   /**
