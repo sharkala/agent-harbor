@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-CTI_HOME="$HOME/.claude-to-im"
+AGENT_HARBOR_HOME="${AGENT_HARBOR_HOME:-${CTI_HOME:-$HOME/.agent-harbor}}"
+CTI_HOME="$AGENT_HARBOR_HOME" # Legacy alias for existing scripts and config keys.
 CONFIG_FILE="$CTI_HOME/config.env"
 PID_FILE="$CTI_HOME/runtime/bridge.pid"
 LOG_FILE="$CTI_HOME/logs/bridge.log"

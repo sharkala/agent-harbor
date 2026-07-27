@@ -2,7 +2,7 @@ import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CTI_HOME } from '../config.js';
+import { AGENT_HARBOR_HOME } from '../config.js';
 import {
   deleteWeixinAccount,
   getWeixinAccount,
@@ -13,7 +13,7 @@ import {
   upsertWeixinContextToken,
 } from '../weixin-store.js';
 
-const DATA_DIR = path.join(CTI_HOME, 'data');
+const DATA_DIR = path.join(AGENT_HARBOR_HOME, 'data');
 const ACCOUNTS_PATH = path.join(DATA_DIR, 'weixin-accounts.json');
 const TOKENS_PATH = path.join(DATA_DIR, 'weixin-context-tokens.json');
 

@@ -2,7 +2,7 @@
 
 ## Credential Storage
 
-All credentials are stored in `~/.claude-to-im/config.env` with file permissions set to `600` (owner read/write only). This file is created during `setup` and never committed to version control.
+All credentials are stored in `~/.agent-harbor/config.env` with file permissions set to `600` (owner read/write only). This file is created during `setup` and never committed to version control.
 
 The `.gitignore` excludes `config.env` to prevent accidental commits.
 
@@ -46,5 +46,5 @@ If you suspect a token has been leaked:
 1. **Immediately revoke** the token on the respective IM platform
 2. Run `/agent-harbor stop` to halt the daemon
 3. Run `/agent-harbor reconfigure` with a new token
-4. Review `~/.claude-to-im/logs/` for unauthorized activity
+4. Review `~/.agent-harbor/logs/` for unauthorized activity
 5. Run `/agent-harbor start` with the new credentials

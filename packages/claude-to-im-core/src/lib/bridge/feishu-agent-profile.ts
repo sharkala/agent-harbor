@@ -26,7 +26,11 @@ export type FeishuAgentProfile = {
 type ProfileFile = Record<string, FeishuAgentProfile>;
 
 const PROFILE_PATH = process.env.CTI_FEISHU_AGENT_PROFILES_PATH
-  || join(process.env.CTI_HOME || join(homedir(), '.claude-to-im'), 'data', 'feishu-agent-profiles.json');
+  || join(
+    process.env.AGENT_HARBOR_HOME || process.env.CTI_HOME || join(homedir(), '.agent-harbor'),
+    'data',
+    'feishu-agent-profiles.json',
+  );
 const DEFAULT_WORKSPACE = process.env.CTI_FEISHU_AGENT_DEFAULT_WORKSPACE || homedir();
 const URL_RE = /https?:\/\/[^\s<>"'）)]+/g;
 const WORKSPACE_RE = /(?:工作区|工作目录|workspace|cwd)\s*[：:]\s*(\/[^\r\n]+)/i;

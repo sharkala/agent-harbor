@@ -2,7 +2,7 @@
  * JSON file-backed BridgeStore implementation.
  *
  * Uses in-memory Maps as cache with write-through persistence
- * to JSON files in ~/.claude-to-im/data/.
+ * to JSON files in ~/.agent-harbor/data/.
  */
 
 import fs from 'node:fs';
@@ -20,10 +20,10 @@ import type {
   UpsertChannelBindingInput,
 } from 'claude-to-im/src/lib/bridge/host.js';
 import type { ChannelBinding, ChannelType } from 'claude-to-im/src/lib/bridge/types.js';
-import { CTI_HOME } from './config.js';
+import { AGENT_HARBOR_HOME } from './config.js';
 import { maskSecrets } from './logger.js';
 
-const DATA_DIR = path.join(CTI_HOME, 'data');
+const DATA_DIR = path.join(AGENT_HARBOR_HOME, 'data');
 const MESSAGES_DIR = path.join(DATA_DIR, 'messages');
 
 // ── Helpers ──

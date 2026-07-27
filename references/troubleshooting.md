@@ -9,7 +9,7 @@
 1. Run `/agent-harbor doctor` to identify the issue
 2. Check that Node.js >= 20 is installed: `node --version`
 3. Check that Claude Code CLI is available: `claude --version`
-4. Verify config exists: `ls -la ~/.claude-to-im/config.env`
+4. Verify config exists: `ls -la ~/.agent-harbor/config.env`
 5. Check logs for startup errors: `/agent-harbor logs`
 
 **Common causes**:
@@ -64,6 +64,6 @@ The daemon management script (`daemon.sh`) handles stale PID files automatically
 1. Run `/agent-harbor stop` -- it will clean up the stale PID file
 2. If stop also fails, manually remove the PID file:
    ```bash
-   rm ~/.claude-to-im/runtime/bridge.pid
+   rm ~/.agent-harbor/runtime/bridge.pid
    ```
 3. Run `/agent-harbor start` to launch a fresh instance

@@ -5,7 +5,7 @@
 
 $ErrorActionPreference = 'Continue'
 $SkillDir = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
-$CtiHome = if ($env:CTI_HOME) { $env:CTI_HOME } else { Join-Path $env:USERPROFILE '.claude-to-im' }
+$CtiHome = if ($env:AGENT_HARBOR_HOME) { $env:AGENT_HARBOR_HOME } elseif ($env:CTI_HOME) { $env:CTI_HOME } else { Join-Path $env:USERPROFILE '.agent-harbor' }
 $ConfigFile = Join-Path $CtiHome 'config.env'
 $BundleFile = Join-Path $SkillDir 'dist\daemon.mjs'
 $Failures = 0

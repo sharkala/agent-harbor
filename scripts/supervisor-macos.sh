@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # macOS supervisor — launchd-based process management.
-# Sourced by daemon.sh; expects CTI_HOME, SKILL_DIR, PID_FILE, STATUS_FILE, LOG_FILE.
+# Sourced by daemon.sh; expects AGENT_HARBOR_HOME, SKILL_DIR, PID_FILE, STATUS_FILE, LOG_FILE.
 
 LAUNCHD_LABEL="com.agent-harbor.bridge"
 PLIST_DIR="$HOME/Library/LaunchAgents"
@@ -25,6 +25,7 @@ build_env_dict() {
   done
 
   dict+="${indent}<key>CTI_BRIDGE_CHILD</key>\n${indent}<string>true</string>\n"
+  dict+="${indent}<key>AGENT_HARBOR_HOME</key>\n${indent}<string>${AGENT_HARBOR_HOME}</string>\n"
 
   # Forward CTI_* vars
   while IFS='=' read -r name val; do

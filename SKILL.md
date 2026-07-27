@@ -14,13 +14,13 @@ allowed-tools:
 
 # Agent Harbor
 
-Manage the bridge in this skill directory. Runtime configuration and data are stored under `~/.claude-to-im/` for upstream compatibility.
+Manage the bridge in this skill directory. Runtime configuration and data are stored under `~/.agent-harbor/`.
 
 ## Safety
 
 - Never print tokens or secrets. Mask all but the last four characters.
-- Never commit `~/.claude-to-im/`, `.env`, `config.env`, sessions, messages, logs, IDs, or credentials.
-- Before starting, require `~/.claude-to-im/config.env`; otherwise show `config.env.example` and stop.
+- Never commit `~/.agent-harbor/`, `.env`, `config.env`, sessions, messages, logs, IDs, or credentials.
+- Before starting, require `~/.agent-harbor/config.env`; otherwise show `config.env.example` and stop.
 - If this agent is itself running as a child of the bridge, never stop, restart, unload, boot out, or kickstart that bridge. Tell the user to apply lifecycle changes from a separate local terminal after the current response completes.
 - Stop, Error, and timeout end only the current turn. Do not clear an SDK Session ID. Session replacement requires an explicit `/new` from the user.
 - Keep same-chat replies in the inbound chat. Do not send to a different chat unless the user explicitly requests it and the destination has been verified.
@@ -43,14 +43,14 @@ Use `doctor` when the user reports a symptom; use `status` for a simple health c
 
 ## Setup
 
-If interactive questions are available, collect one value at a time and confirm it with secrets masked. Otherwise explain `config.env.example` and ask the user to create `~/.claude-to-im/config.env` manually.
+If interactive questions are available, collect one value at a time and confirm it with secrets masked. Otherwise explain `config.env.example` and ask the user to create `~/.agent-harbor/config.env` manually.
 
 1. Select channels: `telegram`, `discord`, `feishu`, `qq`, `weixin`.
 2. Read `references/setup-guides.md` before requesting platform credentials.
 3. Select runtime: `claude`, `codex`, or `auto`.
 4. Collect default work directory, optional model, and `code`, `plan`, or `ask` mode.
 5. Show a masked summary and obtain confirmation before writing.
-6. Create `~/.claude-to-im/{data,logs,runtime,data/messages}` and write `config.env` with mode `600`.
+6. Create `~/.agent-harbor/{data,logs,runtime,data/messages}` and write `config.env` with mode `600`.
 7. Validate credentials using `references/token-validation.md`.
 
 For WeChat, use `npm run weixin:login`; it uses QR login and stores the linked account locally. A new successful login replaces the previous linked account.

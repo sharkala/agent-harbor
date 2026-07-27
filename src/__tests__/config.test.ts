@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { maskSecret, configToSettings, type Config } from '../config.js';
 
 // ── maskSecret ──
@@ -185,9 +186,9 @@ describe('loadConfig/saveConfig round-trip', () => {
   let origHome: string;
 
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cti-config-test-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-harbor-config-test-'));
     origHome = process.env.HOME || '';
-    // We can't easily override CTI_HOME since it's a const,
+    // The home path is fixed when the module loads,
     // so we test the parsing logic indirectly through configToSettings
   });
 
@@ -208,5 +209,37 @@ describe('loadConfig/saveConfig round-trip', () => {
     assert.equal(m.get('bridge_feishu_enabled'), 'false');
     assert.equal(m.get('bridge_qq_enabled'), 'false');
     assert.equal(m.get('bridge_weixin_enabled'), 'false');
+  });
+});
+
+describe('Agent Harbor home migration', () => {
+  it('copies legacy data to .agent-harbor without stale process state', () => {
+    const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-harbor-home-'));
+    const legacyHome = path.join(fakeHome, '.claude-to-im');
+    const runtimeDir = path.join(legacyHome, 'runtime');
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    fs.writeFileSync(path.join(legacyHome, 'config.env'), 'CTI_RUNTIME=codex\n');
+    fs.writeFileSync(path.join(runtimeDir, 'bridge.pid'), '12345\n');
+    fs.writeFileSync(path.join(runtimeDir, 'status.json'), '{"running":true}\n');
+
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: fakeHome };
+    delete env.AGENT_HARBOR_HOME;
+    delete env.CTI_HOME;
+    const result = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', '--input-type=module', '-e', "import('./src/config.ts')"],
+      { cwd: process.cwd(), env, encoding: 'utf8' },
+    );
+
+    try {
+      assert.equal(result.status, 0, result.stderr);
+      const newHome = path.join(fakeHome, '.agent-harbor');
+      assert.equal(fs.readFileSync(path.join(newHome, 'config.env'), 'utf8'), 'CTI_RUNTIME=codex\n');
+      assert.equal(fs.existsSync(path.join(newHome, 'runtime', 'bridge.pid')), false);
+      assert.equal(fs.existsSync(path.join(newHome, 'runtime', 'status.json')), false);
+      assert.equal(fs.existsSync(path.join(legacyHome, 'config.env')), true);
+    } finally {
+      fs.rmSync(fakeHome, { recursive: true, force: true });
+    }
   });
 });

@@ -8,8 +8,8 @@ When replying to user-reported issues, always include a **self-help prompt** at 
 >
 > ```
 > 请帮我排查 Agent Harbor 桥接服务的问题。
-> 1. 读取 ~/.claude-to-im/logs/bridge.log 最近 50 行日志
-> 2. 读取 ~/.claude-to-im/config.env 检查配置是否正确
+> 1. 读取 ~/.agent-harbor/logs/bridge.log 最近 50 行日志
+> 2. 读取 ~/.agent-harbor/config.env 检查配置是否正确
 > 3. 运行 bash ~/.claude/skills/agent-harbor/scripts/doctor.sh 并分析输出
 > 4. 根据日志和配置给出具体的修复建议
 > ```

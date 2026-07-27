@@ -270,11 +270,11 @@ What happens next:
 
 1. The helper requests a fresh WeChat QR code
 2. It writes a local HTML file to:
-   `~/.claude-to-im/runtime/weixin-login.html`
+   `~/.agent-harbor/runtime/weixin-login.html`
 3. It tries to open that HTML file in your default browser automatically
 4. You scan the QR code with the WeChat app and confirm on your phone
 5. On success, the helper stores the linked account in:
-   `~/.claude-to-im/data/weixin-accounts.json`
+   `~/.agent-harbor/data/weixin-accounts.json`
 
 The filename stays plural for backward compatibility, but Weixin currently runs in single-account mode.
 

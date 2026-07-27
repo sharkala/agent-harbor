@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import QRCode from 'qrcode';
-import { CTI_HOME, loadConfig } from './config.js';
+import { AGENT_HARBOR_HOME, loadConfig } from './config.js';
 import { startLoginQr, pollLoginQrStatus } from './adapters/weixin/weixin-api.js';
 import { DEFAULT_BASE_URL, DEFAULT_CDN_BASE_URL } from './adapters/weixin/weixin-types.js';
 import { listWeixinAccounts, upsertWeixinAccount } from './weixin-store.js';
@@ -20,7 +20,7 @@ interface LoginSession {
 const MAX_REFRESHES = 3;
 const QR_TTL_MS = 5 * 60_000;
 const POLL_INTERVAL_MS = 3_000;
-const RUNTIME_DIR = path.join(CTI_HOME, 'runtime');
+const RUNTIME_DIR = path.join(AGENT_HARBOR_HOME, 'runtime');
 const HTML_PATH = path.join(RUNTIME_DIR, 'weixin-login.html');
 
 function ensureRuntimeDir(): void {

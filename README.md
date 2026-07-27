@@ -26,7 +26,7 @@ IM platform
   -> streaming card/message response to the same chat
 ```
 
-Each chat has its own binding and session. Runtime data remains under `~/.claude-to-im/` for compatibility with the upstream project and is excluded from Git.
+Each chat has its own binding and session. Runtime data lives under `~/.agent-harbor/` and is excluded from Git. On first start after upgrading, Agent Harbor copies an existing `~/.claude-to-im/` directory into the new location and retains the old copy.
 
 ## Install
 
@@ -45,7 +45,7 @@ For Codex skill installation:
 bash scripts/install-codex.sh --link
 ```
 
-Copy `config.env.example` to `~/.claude-to-im/config.env`, add only the channels you use, and protect it with `chmod 600`.
+Copy `config.env.example` to `~/.agent-harbor/config.env`, add only the channels you use, and protect it with `chmod 600`.
 
 ## Feishu Group Profile
 

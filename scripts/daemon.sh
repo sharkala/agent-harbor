@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-CTI_HOME="${CTI_HOME:-$HOME/.claude-to-im}"
+if [ -n "${AGENT_HARBOR_HOME:-}" ] || [ -n "${CTI_HOME:-}" ]; then
+  AGENT_HARBOR_HOME_EXPLICIT=true
+else
+  AGENT_HARBOR_HOME_EXPLICIT=false
+fi
+AGENT_HARBOR_HOME="${AGENT_HARBOR_HOME:-${CTI_HOME:-$HOME/.agent-harbor}}"
+CTI_HOME="$AGENT_HARBOR_HOME" # Legacy alias for existing supervisor integrations.
+export AGENT_HARBOR_HOME CTI_HOME
 SKILL_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PID_FILE="$CTI_HOME/runtime/bridge.pid"
 STATUS_FILE="$CTI_HOME/runtime/status.json"
@@ -8,7 +15,16 @@ LOG_FILE="$CTI_HOME/logs/bridge.log"
 
 # ── Common helpers ──
 
-ensure_dirs() { mkdir -p "$CTI_HOME"/{data,logs,runtime,data/messages}; }
+ensure_dirs() {
+  local legacy_home="$HOME/.claude-to-im"
+  if [ "$AGENT_HARBOR_HOME_EXPLICIT" = "false" ] && [ "$CTI_HOME" = "$HOME/.agent-harbor" ] && [ ! -e "$CTI_HOME" ] && [ -d "$legacy_home" ]; then
+    mkdir -p "$CTI_HOME"
+    cp -R "$legacy_home"/. "$CTI_HOME"/
+    rm -f "$CTI_HOME/runtime/bridge.pid" "$CTI_HOME/runtime/status.json"
+    echo "Migrated legacy runtime data to $CTI_HOME (legacy copy retained)."
+  fi
+  mkdir -p "$CTI_HOME"/{data,logs,runtime,data/messages}
+}
 
 ensure_built() {
   local need_build=0

@@ -36,8 +36,30 @@ export interface Config {
   autoApprove?: boolean;
 }
 
-export const CTI_HOME = process.env.CTI_HOME || path.join(os.homedir(), ".claude-to-im");
-export const CONFIG_PATH = path.join(CTI_HOME, "config.env");
+const DEFAULT_AGENT_HARBOR_HOME = path.join(os.homedir(), ".agent-harbor");
+const LEGACY_CTI_HOME = path.join(os.homedir(), ".claude-to-im");
+
+export const AGENT_HARBOR_HOME =
+  process.env.AGENT_HARBOR_HOME || process.env.CTI_HOME || DEFAULT_AGENT_HARBOR_HOME;
+
+// Preserve existing installations without continuing to create new runtime data
+// under the retired product directory. The old directory is intentionally kept.
+if (
+  !process.env.AGENT_HARBOR_HOME &&
+  !process.env.CTI_HOME &&
+  AGENT_HARBOR_HOME === DEFAULT_AGENT_HARBOR_HOME &&
+  !fs.existsSync(AGENT_HARBOR_HOME) &&
+  fs.existsSync(LEGACY_CTI_HOME)
+) {
+  fs.mkdirSync(AGENT_HARBOR_HOME, { recursive: true });
+  fs.cpSync(LEGACY_CTI_HOME, AGENT_HARBOR_HOME, { recursive: true });
+  fs.rmSync(path.join(AGENT_HARBOR_HOME, "runtime", "bridge.pid"), { force: true });
+  fs.rmSync(path.join(AGENT_HARBOR_HOME, "runtime", "status.json"), { force: true });
+}
+
+/** @deprecated Use AGENT_HARBOR_HOME. Kept for source compatibility. */
+export const CTI_HOME = AGENT_HARBOR_HOME;
+export const CONFIG_PATH = path.join(AGENT_HARBOR_HOME, "config.env");
 
 function parseEnvFile(content: string): Map<string, string> {
   const entries = new Map<string, string>();
@@ -173,7 +195,7 @@ export function saveConfig(config: Config): void {
   if (config.weixinMediaEnabled !== undefined)
     out += formatEnvLine("CTI_WEIXIN_MEDIA_ENABLED", String(config.weixinMediaEnabled));
 
-  fs.mkdirSync(CTI_HOME, { recursive: true });
+  fs.mkdirSync(AGENT_HARBOR_HOME, { recursive: true });
   const tmpPath = CONFIG_PATH + ".tmp";
   fs.writeFileSync(tmpPath, out, { mode: 0o600 });
   fs.renameSync(tmpPath, CONFIG_PATH);

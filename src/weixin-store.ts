@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { CTI_HOME } from './config.js';
+import { AGENT_HARBOR_HOME } from './config.js';
 
 export interface WeixinAccountRecord {
   accountId: string;
@@ -15,7 +15,7 @@ export interface WeixinAccountRecord {
   updatedAt: string;
 }
 
-const DATA_DIR = path.join(CTI_HOME, 'data');
+const DATA_DIR = path.join(AGENT_HARBOR_HOME, 'data');
 // Keep the historical plural filename for compatibility, even though the
 // current Weixin bridge intentionally runs in single-account mode.
 const ACCOUNTS_PATH = path.join(DATA_DIR, 'weixin-accounts.json');

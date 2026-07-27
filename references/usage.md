@@ -35,7 +35,7 @@ Validating tokens...
   Telegram: OK (bot @MyBotName)
   Discord: OK (format valid)
 
-Config written to ~/.claude-to-im/config.env
+Config written to ~/.agent-harbor/config.env
 ```
 
 ## start
@@ -46,7 +46,7 @@ Starts the bridge daemon in the background.
 /agent-harbor start
 ```
 
-The daemon process ID is stored in `~/.claude-to-im/runtime/bridge.pid`. If the daemon is already running, the command reports the existing process.
+The daemon process ID is stored in `~/.agent-harbor/runtime/bridge.pid`. If the daemon is already running, the command reports the existing process.
 
 If startup fails, run `/agent-harbor doctor` to diagnose issues.
 
@@ -83,7 +83,7 @@ Shows recent log output from the daemon.
 /agent-harbor logs 200    # Last 200 lines
 ```
 
-Logs are stored in `~/.claude-to-im/logs/` and are automatically redacted to mask secrets.
+Logs are stored in `~/.agent-harbor/logs/` and are automatically redacted to mask secrets.
 
 ## reconfigure
 

@@ -26,7 +26,7 @@ Agent Harbor 把 Claude Code 或 Codex 接入飞书/Lark、Telegram、Discord、
   -> 回传到同一个群
 ```
 
-每个群都有独立绑定和 Session。运行数据继续放在 `~/.claude-to-im/`，用于兼容上游，并且不会进入 Git。
+每个群都有独立绑定和 Session。运行数据统一放在 `~/.agent-harbor/`，并且不会进入 Git。旧版升级后首次启动会把已有 `~/.claude-to-im/` 安全复制到新目录，同时保留旧目录作为备份。
 
 ## 安装
 
@@ -45,7 +45,7 @@ npm run build
 bash scripts/install-codex.sh --link
 ```
 
-把 `config.env.example` 复制为 `~/.claude-to-im/config.env`，只填写需要的渠道，并执行 `chmod 600`。
+把 `config.env.example` 复制为 `~/.agent-harbor/config.env`，只填写需要的渠道，并执行 `chmod 600`。
 
 ## 新群怎么配置
 
