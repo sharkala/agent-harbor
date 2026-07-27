@@ -1,6 +1,6 @@
 {
   "name": "agent-harbor",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Multi-channel runtime and session harbor for Claude Code and Codex",
   "repository": {
     "type": "git",

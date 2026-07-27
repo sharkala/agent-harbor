@@ -33,7 +33,6 @@ const BRIDGE_CHILD_GUARD_PROMPT = [
   '- Never stop, restart, kickstart, bootout, unload, or otherwise terminate the bridge service from this thread.',
   '- Do not run launchctl or daemon stop/restart commands for the bridge from this child thread.',
   '- If bridge changes need a restart, report that a local Codex desktop/terminal session must restart it after the current Feishu response is complete.',
-  '- Keep project searches scoped to the task\'s named project directory. Do not scan ~/.codex/sessions, ~/.claude-to-im, or unrelated projects unless the user explicitly requests bridge/session diagnosis.',
   '- Check file size before reading large files; narrow or summarize files over 2 MB, and inspect thumbnails instead of repeatedly loading full-resolution images when possible.',
   '- Return normal results through this bridge response. Do not use lark-cli to send to another chat unless the user explicitly requests cross-chat delivery and the destination chat is verified.',
 ].join('\n');
