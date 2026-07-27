@@ -16,6 +16,9 @@
  */
 
 import crypto from 'crypto';
+import { readdirSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import * as lark from '@larksuiteoapi/node-sdk';
 import type {
   ChannelType,
@@ -47,6 +50,56 @@ const MAX_FILE_SIZE = 20 * 1024 * 1024;
 
 /** Feishu emoji type for typing indicator (same as Openclaw). */
 const TYPING_EMOJI = 'Typing';
+
+const DEFAULT_THREAD_ADVISORY_BYTES = 50 * 1024 * 1024;
+
+function getThreadAdvisoryBytes(): number {
+  const configured = Number(process.env.AGENT_HARBOR_CODEX_THREAD_ADVISORY_BYTES);
+  return Number.isFinite(configured) && configured > 0
+    ? configured
+    : DEFAULT_THREAD_ADVISORY_BYTES;
+}
+
+export function codexThreadTranscriptBytes(
+  threadId: string,
+  sessionsRoot = join(homedir(), '.codex', 'sessions'),
+): number | null {
+  const suffix = `-${threadId}.jsonl`;
+  const pending = [sessionsRoot];
+  while (pending.length > 0) {
+    const directory = pending.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(directory, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const entryPath = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        pending.push(entryPath);
+      } else if (entry.isFile() && entry.name.endsWith(suffix)) {
+        try {
+          return statSync(entryPath).size;
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export function formatThreadSize(bytes: number, advisoryBytes = getThreadAdvisoryBytes()): string {
+  const megabytes = bytes / (1024 * 1024);
+  const display = megabytes < 10
+    ? Number(megabytes.toFixed(1))
+    : Math.round(megabytes);
+  const base = `Thread ${display} MB`;
+  return bytes >= advisoryBytes
+    ? `${base} · 记录较大，可考虑发送 /new`
+    : base;
+}
 
 /** State for an active CardKit v2 streaming card. */
 interface FeishuCardState {
@@ -543,6 +596,7 @@ export class FeishuAdapter extends BaseChannelAdapter {
     chatId: string,
     status: 'completed' | 'interrupted' | 'error',
     responseText: string,
+    sessionKey?: string,
   ): Promise<boolean> {
     // Wait for in-flight card creation to complete before finalizing
     const pending = this.cardCreatePromises.get(chatId);
@@ -574,9 +628,14 @@ export class FeishuAdapter extends BaseChannelAdapter {
         error: '❌ Error',
       };
       const elapsedMs = Date.now() - state.startTime;
+      const binding = getBridgeContext().store.getChannelBinding('feishu', sessionKey || chatId);
+      const transcriptBytes = binding?.sdkSessionId
+        ? codexThreadTranscriptBytes(binding.sdkSessionId)
+        : null;
       const footer = {
         status: statusLabels[status] || status,
         elapsed: formatElapsed(elapsedMs),
+        threadSize: transcriptBytes === null ? null : formatThreadSize(transcriptBytes),
       };
 
       const finalCardJson = buildFinalCardJson(responseText, state.toolCalls, footer);
@@ -639,8 +698,13 @@ export class FeishuAdapter extends BaseChannelAdapter {
     this.updateToolProgress(chatId, tools);
   }
 
-  async onStreamEnd(chatId: string, status: 'completed' | 'interrupted' | 'error', responseText: string): Promise<boolean> {
-    return this.finalizeCard(chatId, status, responseText);
+  async onStreamEnd(
+    chatId: string,
+    status: 'completed' | 'interrupted' | 'error',
+    responseText: string,
+    sessionKey?: string,
+  ): Promise<boolean> {
+    return this.finalizeCard(chatId, status, responseText, sessionKey);
   }
 
   // ── Send ────────────────────────────────────────────────────

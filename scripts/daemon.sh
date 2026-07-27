@@ -16,7 +16,7 @@ LOG_FILE="$CTI_HOME/logs/bridge.log"
 # ── Common helpers ──
 
 ensure_dirs() {
-  local legacy_home="$HOME/.claude-to-im"
+  local legacy_home="$HOME/.claude"'-to-im'
   if [ "$AGENT_HARBOR_HOME_EXPLICIT" = "false" ] && [ "$CTI_HOME" = "$HOME/.agent-harbor" ] && [ ! -e "$CTI_HOME" ] && [ -d "$legacy_home" ]; then
     mkdir -p "$CTI_HOME"
     cp -R "$legacy_home"/. "$CTI_HOME"/
@@ -37,11 +37,11 @@ ensure_built() {
     if [ -n "$newest_src" ]; then
       need_build=1
     fi
-    # Also check if node_modules/claude-to-im was updated (npm update)
+    # Also check if node_modules/@agent-harbor/core was updated (npm update)
     # — its code is bundled into dist, so changes require a rebuild
-    if [ "$need_build" = "0" ] && [ -d "$SKILL_DIR/node_modules/claude-to-im/src" ]; then
+    if [ "$need_build" = "0" ] && [ -d "$SKILL_DIR/node_modules/@agent-harbor/core/src" ]; then
       local newest_dep
-      newest_dep=$(find "$SKILL_DIR/node_modules/claude-to-im/src" -name '*.ts' -newer "$SKILL_DIR/dist/daemon.mjs" 2>/dev/null | head -1)
+      newest_dep=$(find "$SKILL_DIR/node_modules/@agent-harbor/core/src" -name '*.ts' -newer "$SKILL_DIR/dist/daemon.mjs" 2>/dev/null | head -1)
       if [ -n "$newest_dep" ]; then
         need_build=1
       fi

@@ -2,7 +2,7 @@
 
 English | [中文](development.zh-CN.md)
 
-This document covers everything you need to integrate Claude-to-IM into your own application: host interface specifications, SSE stream format, step-by-step integration walkthrough, adapter development, and troubleshooting.
+This document covers everything you need to integrate Agent Harbor Core into your own application: host interface specifications, SSE stream format, step-by-step integration walkthrough, adapter development, and troubleshooting.
 
 ## Table of Contents
 
@@ -22,7 +22,7 @@ This document covers everything you need to integrate Claude-to-IM into your own
 
 ## Integration Overview
 
-Claude-to-IM uses dependency injection via a global context. Your application must:
+Agent Harbor Core uses dependency injection via a global context. Your application must:
 
 1. Implement four host interfaces (`BridgeStore`, `LLMProvider`, `PermissionGateway`, `LifecycleHooks`)
 2. Call `initBridgeContext()` with your implementations before any bridge module is used
@@ -36,7 +36,7 @@ Your Application
     |-- bridgeManager.start()
     |
     v
-Claude-to-IM (handles IM ↔ LLM message flow automatically)
+Agent Harbor Core (handles IM ↔ LLM message flow automatically)
 ```
 
 Once started, the bridge runs autonomously: polling adapters for inbound messages, routing them through the conversation engine, and delivering responses back to the IM platform. Your application only needs to provide the persistence and LLM streaming layers.
@@ -375,8 +375,8 @@ class EchoLLM implements LLMProvider {
 
 ```bash
 # Clone the library
-git clone https://github.com/op7418/Claude-to-IM.git
-cd Claude-to-IM
+git clone https://github.com/sharkala/agent-harbor.git
+cd agent-harbor
 npm install
 
 # Verify everything works

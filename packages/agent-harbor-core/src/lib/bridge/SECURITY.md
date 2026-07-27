@@ -1,4 +1,4 @@
-# Claude-to-IM Security
+# Agent Harbor Core Security
 
 ## Threat Model
 

@@ -5,9 +5,9 @@ import * as esbuild from 'esbuild';
 const bridgeSourcePlugin = {
   name: 'bridge-source-plugin',
   setup(build) {
-    build.onResolve({ filter: /^claude-to-im\/src\// }, (args) => {
-      const relativePath = args.path.replace(/^claude-to-im\//, '');
-      const candidate = path.join(process.cwd(), 'node_modules', 'claude-to-im', relativePath);
+    build.onResolve({ filter: /^@agent-harbor\/core\/src\// }, (args) => {
+      const relativePath = args.path.replace(/^@agent-harbor\/core\//, '');
+      const candidate = path.join(process.cwd(), 'node_modules', '@agent-harbor/core', relativePath);
       const tsCandidate = candidate.replace(/\.js$/, '.ts');
 
       if (fs.existsSync(tsCandidate)) {

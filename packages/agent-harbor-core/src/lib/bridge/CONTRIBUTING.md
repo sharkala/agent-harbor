@@ -1,4 +1,4 @@
-# Contributing to Claude-to-IM
+# Contributing to Agent Harbor Core
 
 ## Development Setup
 

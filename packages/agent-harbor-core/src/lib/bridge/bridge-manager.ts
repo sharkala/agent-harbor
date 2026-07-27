@@ -778,7 +778,7 @@ async function handleMessage(
 
   // Notify adapter that message processing is starting (e.g., typing indicator)
   try {
-    adapter.onMessageStart?.(msg.address.chatId);
+    adapter.onMessageStart?.(msg.address.chatId, msg.address.sessionKey);
   } catch (err) {
     console.warn('[bridge-manager] Message start hook failed:', formatBridgeError(err));
   }
@@ -907,7 +907,12 @@ async function handleMessage(
     if (hasStreamingCards && adapter.onStreamEnd) {
       try {
         const status = result.hasError ? 'error' : 'completed';
-        cardFinalized = await adapter.onStreamEnd(msg.address.chatId, status, result.responseText);
+        cardFinalized = await adapter.onStreamEnd(
+          msg.address.chatId,
+          status,
+          result.responseText,
+          msg.address.sessionKey,
+        );
       } catch (err) {
         console.warn('[bridge-manager] Card finalize failed:', err instanceof Error ? err.message : err);
       }
@@ -953,7 +958,7 @@ async function handleMessage(
     // If task was aborted and streaming card is still active, finalize as interrupted
     if (hasStreamingCards && adapter.onStreamEnd && taskAbort.signal.aborted) {
       try {
-        await adapter.onStreamEnd(msg.address.chatId, 'interrupted', '');
+        await adapter.onStreamEnd(msg.address.chatId, 'interrupted', '', msg.address.sessionKey);
       } catch { /* best effort */ }
     }
 

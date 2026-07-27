@@ -1,6 +1,6 @@
 {
   "name": "agent-harbor",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Multi-channel runtime and session harbor for Claude Code and Codex",
   "repository": {
     "type": "git",
@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.2.62",
-    "claude-to-im": "file:packages/claude-to-im-core",
+    "@agent-harbor/core": "file:packages/agent-harbor-core",
     "qrcode": "^1.5.4"
   },
   "optionalDependencies": {

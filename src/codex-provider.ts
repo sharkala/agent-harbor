@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import type { LLMProvider, StreamChatParams } from 'claude-to-im/src/lib/bridge/host.js';
+import type { LLMProvider, StreamChatParams } from '@agent-harbor/core/src/lib/bridge/host.js';
 import type { PendingPermissions } from './permission-gateway.js';
 import { sseEvent } from './sse-utils.js';
 
@@ -99,43 +99,6 @@ function getCodexTurnTimeoutMs(): number {
   return getPositiveEnvNumber('CTI_CODEX_TURN_TIMEOUT_MS', 10 * 60 * 60 * 1000);
 }
 
-function getCodexThreadMaxBytes(): number {
-  return getPositiveEnvNumber('CTI_CODEX_THREAD_MAX_BYTES', 10 * 1024 * 1024);
-}
-
-export function codexThreadExceedsLimit(
-  threadId: string,
-  maxBytes = getCodexThreadMaxBytes(),
-  sessionsRoot = path.join(os.homedir(), '.codex', 'sessions'),
-): boolean {
-  if (!fs.existsSync(sessionsRoot)) return false;
-  const suffix = `-${threadId}.jsonl`;
-  const pending = [sessionsRoot];
-
-  while (pending.length > 0) {
-    const directory = pending.pop()!;
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(directory, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      const entryPath = path.join(directory, entry.name);
-      if (entry.isDirectory()) {
-        pending.push(entryPath);
-      } else if (entry.isFile() && entry.name.endsWith(suffix)) {
-        try {
-          return fs.statSync(entryPath).size > maxBytes;
-        } catch {
-          return false;
-        }
-      }
-    }
-  }
-  return false;
-}
-
 export class CodexProvider implements LLMProvider {
   private sdk: CodexModule | null = null;
   private codex: CodexInstance | null = null;
@@ -193,12 +156,6 @@ export class CodexProvider implements LLMProvider {
             // Resolve or create thread
             const inMemoryThreadId = self.threadIds.get(params.sessionId);
             let savedThreadId = inMemoryThreadId || params.sdkSessionId || undefined;
-            if (savedThreadId && codexThreadExceedsLimit(savedThreadId)) {
-              throw new Error(
-                `Codex thread ${savedThreadId} exceeds the transcript size limit. ` +
-                'The existing session was preserved; send /new to create a handed-off session.',
-              );
-            }
 
             const approvalPolicy = toApprovalPolicy(params.permissionMode);
             const passModel = shouldPassModelToCodex();

@@ -66,7 +66,7 @@ export abstract class BaseChannelAdapter {
   abstract isAuthorized(userId: string, chatId: string): boolean;
 
   /** Called when message processing starts (e.g., typing indicator). */
-  onMessageStart?(_chatId: string): void;
+  onMessageStart?(_chatId: string, _sessionKey?: string): void;
 
   /** Called when message processing ends. */
   onMessageEnd?(_chatId: string): void;
@@ -115,7 +115,12 @@ export abstract class BaseChannelAdapter {
    * (close streaming mode, add footer, etc.).
    * Returns true if a card was finalized (caller should skip normal delivery).
    */
-  onStreamEnd?(_chatId: string, _status: 'completed' | 'interrupted' | 'error', _responseText: string): Promise<boolean>;
+  onStreamEnd?(
+    _chatId: string,
+    _status: 'completed' | 'interrupted' | 'error',
+    _responseText: string,
+    _sessionKey?: string,
+  ): Promise<boolean>;
 
   /** Read the latest group announcement when the channel exposes one. */
   getChatAnnouncement?(_chatId: string): Promise<{

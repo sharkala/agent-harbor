@@ -1,4 +1,4 @@
-# Claude-to-IM Architecture
+# Agent Harbor Core Architecture
 
 ## Module Dependency Graph
 

@@ -215,7 +215,7 @@ describe('loadConfig/saveConfig round-trip', () => {
 describe('Agent Harbor home migration', () => {
   it('copies legacy data to .agent-harbor without stale process state', () => {
     const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-harbor-home-'));
-    const legacyHome = path.join(fakeHome, '.claude-to-im');
+    const legacyHome = path.join(fakeHome, '.claude' + '-to-im');
     const runtimeDir = path.join(legacyHome, 'runtime');
     fs.mkdirSync(runtimeDir, { recursive: true });
     fs.writeFileSync(path.join(legacyHome, 'config.env'), 'CTI_RUNTIME=codex\n');

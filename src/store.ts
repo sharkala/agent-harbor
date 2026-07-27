@@ -18,8 +18,8 @@ import type {
   PermissionLinkRecord,
   OutboundRefInput,
   UpsertChannelBindingInput,
-} from 'claude-to-im/src/lib/bridge/host.js';
-import type { ChannelBinding, ChannelType } from 'claude-to-im/src/lib/bridge/types.js';
+} from '@agent-harbor/core/src/lib/bridge/host.js';
+import type { ChannelBinding, ChannelType } from '@agent-harbor/core/src/lib/bridge/types.js';
 import { AGENT_HARBOR_HOME } from './config.js';
 import { maskSecrets } from './logger.js';
 

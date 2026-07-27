@@ -5,7 +5,7 @@ import {
   buildFeishuAgentContext,
   parseFeishuAgentProfile,
   profileNeedsRefresh,
-} from '../../node_modules/claude-to-im/src/lib/bridge/feishu-agent-profile.js';
+} from '../../node_modules/@agent-harbor/core/src/lib/bridge/feishu-agent-profile.js';
 
 describe('Feishu agent profile', () => {
   it('extracts workspace, responsibility, skills, model, and document links', () => {

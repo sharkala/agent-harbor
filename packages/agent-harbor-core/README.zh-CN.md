@@ -1,8 +1,8 @@
-# Claude-to-IM
+# Agent Harbor Core
 
 [English](README.md) | 中文
 
-Claude-to-IM 是一个与宿主应用解耦的桥接库，用于将 [Claude Code SDK](https://docs.anthropic.com/en/docs/claude-code/sdk) 连接到 IM 平台，让用户可以通过 Telegram、Discord 和飞书直接与 Claude 交互。
+Agent Harbor Core 是一个与宿主应用解耦的桥接库，用于将 [Claude Code SDK](https://docs.anthropic.com/en/docs/claude-code/sdk) 连接到 IM 平台，让用户可以通过 Telegram、Discord 和飞书直接与 Claude 交互。
 
 这个库处理了 IM 侧的所有复杂性——消息路由、流式预览、权限审批流程、Markdown 渲染、消息分块、重试、速率限制——同时通过一组依赖注入接口将持久化、LLM 调用和权限解析委托给宿主应用。
 
@@ -10,7 +10,7 @@ Claude-to-IM 是一个与宿主应用解耦的桥接库，用于将 [Claude Code
 
 如果你想要一个无需编写集成代码就能直接使用的桌面应用，请查看 [CodePilot](https://github.com/op7418/CodePilot)——一个带有内置 IM 桥接支持的 Claude Code 桌面 GUI 客户端。CodePilot 已经实现了所有的宿主接口，并提供完整的会话管理、设置和桥接连接的 UI 界面。
 
-Claude-to-IM 从 CodePilot 中提取出来作为独立库，供需要在自己的应用中嵌入 IM 桥接能力的开发者使用。
+Agent Harbor Core 从 CodePilot 中提取出来作为独立库，供需要在自己的应用中嵌入 IM 桥接能力的开发者使用。
 
 ## 功能特性
 
@@ -53,14 +53,14 @@ IM 平台 (Telegram / Discord / 飞书)
 ### 1. 安装
 
 ```bash
-npm install claude-to-im
+npm install @agent-harbor/core
 ```
 
 或者克隆仓库并安装依赖：
 
 ```bash
-git clone https://github.com/op7418/Claude-to-IM.git
-cd Claude-to-IM
+git clone https://github.com/sharkala/agent-harbor.git
+cd agent-harbor
 npm install
 ```
 
@@ -69,8 +69,8 @@ npm install
 桥接系统需要四个接口。完整的接口规范见 [`docs/development.zh-CN.md`](docs/development.zh-CN.md)。
 
 ```typescript
-import { initBridgeContext } from 'claude-to-im/context';
-import type { BridgeStore, LLMProvider, PermissionGateway, LifecycleHooks } from 'claude-to-im/host';
+import { initBridgeContext } from '@agent-harbor/core/context';
+import type { BridgeStore, LLMProvider, PermissionGateway, LifecycleHooks } from '@agent-harbor/core/host';
 
 const store: BridgeStore = { /* 你的持久化层（约 30 个方法） */ };
 const llm: LLMProvider = { /* 包装 Claude Code SDK 的 streamChat */ };
@@ -83,7 +83,7 @@ initBridgeContext({ store, llm, permissions, lifecycle });
 ### 3. 启动桥接
 
 ```typescript
-import * as bridgeManager from 'claude-to-im/bridge-manager';
+import * as bridgeManager from '@agent-harbor/core/bridge-manager';
 
 await bridgeManager.start();
 

@@ -1,5 +1,5 @@
 {
-  "name": "claude-to-im",
+  "name": "@agent-harbor/core",
   "version": "0.1.0",
   "description": "Vendored upstream core for Agent Harbor",
   "type": "module",

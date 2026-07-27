@@ -1,4 +1,4 @@
-# Claude-to-IM
+# Agent Harbor Core
 
 A host-agnostic bridge that connects IM platforms (Telegram, Discord, Feishu/Lark) to Claude, enabling AI-powered conversations through messaging apps.
 

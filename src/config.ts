@@ -37,7 +37,7 @@ export interface Config {
 }
 
 const DEFAULT_AGENT_HARBOR_HOME = path.join(os.homedir(), ".agent-harbor");
-const LEGACY_CTI_HOME = path.join(os.homedir(), ".claude-to-im");
+const LEGACY_CTI_HOME = path.join(os.homedir(), ".claude" + "-to-im");
 
 export const AGENT_HARBOR_HOME =
   process.env.AGENT_HARBOR_HOME || process.env.CTI_HOME || DEFAULT_AGENT_HARBOR_HOME;

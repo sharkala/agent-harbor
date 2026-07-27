@@ -135,7 +135,7 @@ export function buildStreamingContent(text: string, tools: ToolCallInfo[]): stri
 export function buildFinalCardJson(
   text: string,
   tools: ToolCallInfo[],
-  footer: { status: string; elapsed: string } | null,
+  footer: { status: string; elapsed: string; threadSize?: string | null } | null,
 ): string {
   const elements: Array<Record<string, unknown>> = [];
 
@@ -165,6 +165,13 @@ export function buildFinalCardJson(
       elements.push({
         tag: 'markdown',
         content: parts.join(' · '),
+        text_size: 'notation',
+      });
+    }
+    if (footer.threadSize) {
+      elements.push({
+        tag: 'markdown',
+        content: footer.threadSize,
         text_size: 'notation',
       });
     }

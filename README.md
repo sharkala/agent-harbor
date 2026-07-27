@@ -4,7 +4,7 @@
 
 [中文说明](README_CN.md)
 
-Agent Harbor connects Claude Code or Codex to Feishu/Lark, Telegram, Discord, QQ, and WeChat. It is a privacy-clean public fork of [op7418/Claude-to-IM-skill](https://github.com/op7418/Claude-to-IM-skill), with extra safeguards for long-running agent sessions and Feishu group workspaces.
+Agent Harbor connects Claude Code or Codex to Feishu/Lark, Telegram, Discord, QQ, and WeChat. It builds on the open-source work of [op7418](https://github.com/op7418), with extra safeguards for long-running agent sessions and Feishu group workspaces.
 
 ## Why Harbor
 
@@ -26,7 +26,7 @@ IM platform
   -> streaming card/message response to the same chat
 ```
 
-Each chat has its own binding and session. Runtime data lives under `~/.agent-harbor/` and is excluded from Git. On first start after upgrading, Agent Harbor copies an existing `~/.claude-to-im/` directory into the new location and retains the old copy.
+Each chat has its own binding and session. Runtime data lives under `~/.agent-harbor/` and is excluded from Git. On first start after upgrading, Agent Harbor copies an existing legacy runtime directory into the new location and retains the old copy.
 
 ## Install
 
@@ -80,7 +80,7 @@ See `config.env.example` for channel credentials and the complete examples.
 | `CTI_CODEX_EXECUTABLE` | Override Codex CLI path | SDK default |
 | `CTI_CODEX_IDLE_TIMEOUT_MS` | No-event timeout for a Codex turn | `900000` |
 | `CTI_CODEX_TURN_TIMEOUT_MS` | Absolute Codex turn timeout | `36000000` (10 hours) |
-| `CTI_CODEX_THREAD_MAX_BYTES` | Maximum resumable thread file size | `10485760` |
+| `AGENT_HARBOR_CODEX_THREAD_ADVISORY_BYTES` | Card warning threshold; never blocks resume | `52428800` |
 | `CTI_CODEX_SANDBOX_MODE` | Codex sandbox policy | runtime default |
 | `CTI_CODEX_NETWORK_ACCESS` | Codex network policy | runtime default |
 | `CTI_FEISHU_AGENT_DEFAULT_WORKSPACE` | Fallback group workspace | user home |
@@ -92,11 +92,11 @@ See `config.env.example` for channel credentials and the complete examples.
 npm run typecheck
 npm test
 npm run build
-cd packages/claude-to-im-core && npm test
+cd packages/agent-harbor-core && npm test
 ```
 
 Never commit `.env`, `config.env`, session files, message history, logs, tokens, bot IDs, chat IDs, or generated runtime directories.
 
 ## Upstream and License
 
-Agent Harbor is based on work by [op7418](https://github.com/op7418) in `Claude-to-IM-skill` and its vendored `Claude-to-IM` core. Upstream history and MIT attribution are retained. Agent Harbor's additions are also released under the MIT License; see [LICENSE](LICENSE).
+Agent Harbor is based on open-source work by [op7418](https://github.com/op7418). Upstream history and MIT attribution are retained. Agent Harbor's additions are also released under the MIT License; see [LICENSE](LICENSE).

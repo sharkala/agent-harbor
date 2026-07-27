@@ -1,8 +1,8 @@
-# Claude-to-IM
+# Agent Harbor Core
 
 English | [中文](README.zh-CN.md)
 
-Claude-to-IM is a host-agnostic bridge library that connects [Claude Code SDK](https://docs.anthropic.com/en/docs/claude-code/sdk) to IM platforms, allowing users to interact with Claude through Telegram, Discord, and Feishu (Lark).
+Agent Harbor Core is a host-agnostic bridge library that connects [Claude Code SDK](https://docs.anthropic.com/en/docs/claude-code/sdk) to IM platforms, allowing users to interact with Claude through Telegram, Discord, and Feishu (Lark).
 
 This library handles all IM-side complexity — message routing, streaming previews, permission approval flows, Markdown rendering, chunking, retry, rate limiting — while delegating persistence, LLM calls, and permission resolution to the host application through a set of dependency injection interfaces.
 
@@ -10,7 +10,7 @@ This library handles all IM-side complexity — message routing, streaming previ
 
 If you want a ready-to-use desktop application without writing any integration code, check out [CodePilot](https://github.com/op7418/CodePilot) — a desktop GUI client for Claude Code with built-in IM bridge support. CodePilot implements all the host interfaces for you and provides a complete UI for managing sessions, settings, and bridge connections.
 
-Claude-to-IM was extracted from CodePilot as a standalone library for developers who want to embed the IM bridge capability in their own applications.
+Agent Harbor Core was extracted from CodePilot as a standalone library for developers who want to embed the IM bridge capability in their own applications.
 
 ## Features
 
@@ -53,14 +53,14 @@ All bridge modules access host services through a DI context (`getBridgeContext(
 ### 1. Install
 
 ```bash
-npm install claude-to-im
+npm install @agent-harbor/core
 ```
 
 Or clone this repo and install dependencies:
 
 ```bash
-git clone https://github.com/op7418/Claude-to-IM.git
-cd Claude-to-IM
+git clone https://github.com/sharkala/agent-harbor.git
+cd agent-harbor
 npm install
 ```
 
@@ -69,8 +69,8 @@ npm install
 The bridge requires four interfaces. See [`docs/development.md`](docs/development.md) for the full specification of each interface.
 
 ```typescript
-import { initBridgeContext } from 'claude-to-im/context';
-import type { BridgeStore, LLMProvider, PermissionGateway, LifecycleHooks } from 'claude-to-im/host';
+import { initBridgeContext } from '@agent-harbor/core/context';
+import type { BridgeStore, LLMProvider, PermissionGateway, LifecycleHooks } from '@agent-harbor/core/host';
 
 const store: BridgeStore = { /* your persistence layer (~30 methods) */ };
 const llm: LLMProvider = { /* wraps Claude Code SDK streamChat */ };
@@ -83,7 +83,7 @@ initBridgeContext({ store, llm, permissions, lifecycle });
 ### 3. Start the Bridge
 
 ```typescript
-import * as bridgeManager from 'claude-to-im/bridge-manager';
+import * as bridgeManager from '@agent-harbor/core/bridge-manager';
 
 await bridgeManager.start();
 

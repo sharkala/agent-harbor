@@ -2,7 +2,7 @@
 
 [English](development.md) | 中文
 
-本文档涵盖将 Claude-to-IM 集成到你自己应用中所需的全部内容：宿主接口规范、SSE 流格式、分步集成教程、适配器开发指南和故障排查。
+本文档涵盖将 Agent Harbor Core 集成到你自己应用中所需的全部内容：宿主接口规范、SSE 流格式、分步集成教程、适配器开发指南和故障排查。
 
 ## 目录
 
@@ -22,7 +22,7 @@
 
 ## 集成概览
 
-Claude-to-IM 通过全局上下文实现依赖注入。你的应用需要：
+Agent Harbor Core 通过全局上下文实现依赖注入。你的应用需要：
 
 1. 实现四个宿主接口（`BridgeStore`、`LLMProvider`、`PermissionGateway`、`LifecycleHooks`）
 2. 在使用任何桥接模块之前调用 `initBridgeContext()`
@@ -36,7 +36,7 @@ Claude-to-IM 通过全局上下文实现依赖注入。你的应用需要：
     |-- bridgeManager.start()
     |
     v
-Claude-to-IM（自动处理 IM <-> LLM 消息流）
+Agent Harbor Core（自动处理 IM <-> LLM 消息流）
 ```
 
 启动后，桥接自主运行：轮询适配器获取入站消息、通过对话引擎路由、将响应投递回 IM 平台。你的应用只需要提供持久化层和 LLM 流式调用层。
@@ -375,8 +375,8 @@ class EchoLLM implements LLMProvider {
 
 ```bash
 # 克隆仓库
-git clone https://github.com/op7418/Claude-to-IM.git
-cd Claude-to-IM
+git clone https://github.com/sharkala/agent-harbor.git
+cd agent-harbor
 npm install
 
 # 验证一切正常

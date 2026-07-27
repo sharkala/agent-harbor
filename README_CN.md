@@ -4,7 +4,7 @@
 
 [English](README.md)
 
-Agent Harbor 把 Claude Code 或 Codex 接入飞书/Lark、Telegram、Discord、QQ 和微信。项目基于 [op7418/Claude-to-IM-skill](https://github.com/op7418/Claude-to-IM-skill)，重点增强群工作区、长任务和 Session 安全。
+Agent Harbor 把 Claude Code 或 Codex 接入飞书/Lark、Telegram、Discord、QQ 和微信。项目基于 [op7418](https://github.com/op7418) 的开源工作，重点增强群工作区、长任务和 Session 安全。
 
 ## 核心能力
 
@@ -26,15 +26,15 @@ Agent Harbor 把 Claude Code 或 Codex 接入飞书/Lark、Telegram、Discord、
   -> 回传到同一个群
 ```
 
-每个群都有独立绑定和 Session。运行数据统一放在 `~/.agent-harbor/`，并且不会进入 Git。旧版升级后首次启动会把已有 `~/.claude-to-im/` 安全复制到新目录，同时保留旧目录作为备份。
+每个群都有独立绑定和 Session。运行数据统一放在 `~/.agent-harbor/`，并且不会进入 Git。旧版升级后首次启动会把已有的旧运行目录安全复制到新目录，同时保留旧目录作为备份。
 
 ## 安装
 
 需要 Node.js 20+，以及已经登录的 Claude Code CLI 或 Codex CLI。
 
 ```bash
-git clone https://github.com/sharkala/agent-harbor-2.0.git
-cd agent-harbor-2.0
+git clone https://github.com/sharkala/agent-harbor.git
+cd agent-harbor
 npm install
 npm run build
 ```
@@ -80,7 +80,7 @@ bash scripts/install-codex.sh --link
 | `CTI_CODEX_EXECUTABLE` | 指定 Codex CLI 路径 | SDK 默认 |
 | `CTI_CODEX_IDLE_TIMEOUT_MS` | Codex 无新事件等待时间 | `900000`（15 分钟） |
 | `CTI_CODEX_TURN_TIMEOUT_MS` | 单轮绝对最长时间 | `36000000`（10 小时） |
-| `CTI_CODEX_THREAD_MAX_BYTES` | 可继续使用的 thread 文件上限 | `10485760` |
+| `AGENT_HARBOR_CODEX_THREAD_ADVISORY_BYTES` | 卡片中的 Thread 体积提醒值，不会阻断恢复 | `52428800` |
 | `CTI_CODEX_SANDBOX_MODE` | Codex 沙箱策略 | 运行时默认 |
 | `CTI_CODEX_NETWORK_ACCESS` | Codex 网络策略 | 运行时默认 |
 | `CTI_FEISHU_AGENT_DEFAULT_WORKSPACE` | 群默认工作区 | 用户主目录 |
@@ -92,11 +92,11 @@ bash scripts/install-codex.sh --link
 npm run typecheck
 npm test
 npm run build
-cd packages/claude-to-im-core && npm test
+cd packages/agent-harbor-core && npm test
 ```
 
 严禁提交 `.env`、`config.env`、Session、消息历史、日志、Token、机器人 ID、群 ID 和运行目录。
 
 ## 上游与许可证
 
-本项目基于 [op7418](https://github.com/op7418) 的 `Claude-to-IM-skill` 和 vendored `Claude-to-IM` core。Git 历史、原作者署名和 MIT License 均保留；详见 [LICENSE](LICENSE)。
+本项目基于 [op7418](https://github.com/op7418) 的开源工作。Git 历史、原作者署名和 MIT License 均保留；详见 [LICENSE](LICENSE)。

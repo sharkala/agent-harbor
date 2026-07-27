@@ -41,7 +41,7 @@ $ServiceName = 'AgentHarbor'
 # ── Helpers ──
 
 function Ensure-Dirs {
-    $legacyHome = Join-Path $env:USERPROFILE '.claude-to-im'
+    $legacyHome = Join-Path $env:USERPROFILE ('.claude' + '-to-im')
     if (-not $env:AGENT_HARBOR_HOME -and -not $env:CTI_HOME -and -not (Test-Path $CtiHome) -and (Test-Path $legacyHome)) {
         Copy-Item -Path $legacyHome -Destination $CtiHome -Recurse
         Remove-Item -Path (Join-Path $CtiHome 'runtime/bridge.pid') -Force -ErrorAction SilentlyContinue

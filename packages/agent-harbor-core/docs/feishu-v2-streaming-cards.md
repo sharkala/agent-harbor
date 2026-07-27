@@ -1,12 +1,12 @@
 # 飞书 V2 — 流式卡片 + 权限按钮
 
 > 状态：**待开始**
-> 目标：将 CodePilot 飞书 V2 的核心能力移植到 claude-to-im 开源库
+> 目标：将 CodePilot 飞书 V2 的核心能力移植到 Agent Harbor Core 开源库
 
 ## 背景
 
 CodePilot 已实现飞书 V2：CardKit v2 流式卡片、工具进度、权限内联按钮、Thinking 状态、Footer 耗时。
-claude-to-im 当前飞书实现：无流式（发最终结果）、权限靠文本命令 `/perm`、无工具进度显示。
+Agent Harbor Core 当前飞书实现：无流式（发最终结果）、权限靠文本命令 `/perm`、无工具进度显示。
 
 ## 目标能力
 
@@ -61,13 +61,13 @@ API 调用序列：
 **选择：feishu-adapter 内部，不新建独立文件**
 
 理由：
-- claude-to-im 是轻量库，不像 CodePilot 有独立的 channel plugin 架构
+- Agent Harbor Core 是轻量库，不像 CodePilot 有独立的 channel plugin 架构
 - 卡片状态（cardId、sequence、throttle）与 adapter 生命周期绑定
 - 保持一个文件内聚，降低理解成本
 
 ## 文件改动清单
 
-### claude-to-im 仓库
+### Agent Harbor Core 仓库
 
 #### 1. `src/lib/bridge/adapters/feishu-adapter.ts` — 主要改动
 
@@ -146,7 +146,7 @@ onStreamEnd?(chatId: string, status: 'completed' | 'interrupted' | 'error', resp
 
 - 新增 `ToolCallInfo` 接口：`{ id: string; name: string; status: 'running' | 'complete' | 'error' }`
 
-### claude-to-im-skill 仓库
+### agent-harbor 仓库
 
 #### 7. `references/setup-guides.md` — 飞书部分更新
 

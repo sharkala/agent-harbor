@@ -106,18 +106,19 @@ describe('CodexProvider', () => {
     }
   });
 
-  it('preserves an oversized thread and requires explicit /new', async () => {
+  it('resumes a persisted thread regardless of transcript size', async () => {
     const { CodexProvider } = await import('../codex-provider.js');
     const { PendingPermissions } = await import('../permission-gateway.js');
     const oldHome = process.env.HOME;
-    const oldLimit = process.env.CTI_CODEX_THREAD_MAX_BYTES;
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cti-codex-home-'));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-harbor-codex-home-'));
     process.env.HOME = home;
-    process.env.CTI_CODEX_THREAD_MAX_BYTES = '10';
     try {
       const sessions = path.join(home, '.codex', 'sessions', '2026', '07', '26');
       fs.mkdirSync(sessions, { recursive: true });
-      fs.writeFileSync(path.join(sessions, 'rollout-test-large-thread.jsonl'), 'x'.repeat(11));
+      fs.writeFileSync(
+        path.join(sessions, 'rollout-test-large-thread.jsonl'),
+        Buffer.alloc(11 * 1024 * 1024),
+      );
 
       const provider = new CodexProvider(new PendingPermissions());
       let resumeCalls = 0;
@@ -137,14 +138,12 @@ describe('CodexProvider', () => {
         sdkSessionId: 'large-thread',
       }));
       const error = parseSSEChunks(chunks).find(event => event.type === 'error');
-      assert.equal(resumeCalls, 0);
+      assert.equal(resumeCalls, 1);
       assert.equal(startCalls, 0);
-      assert.ok(error?.data.includes('send /new'));
+      assert.equal(error, undefined);
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
       if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome;
-      if (oldLimit === undefined) delete process.env.CTI_CODEX_THREAD_MAX_BYTES;
-      else process.env.CTI_CODEX_THREAD_MAX_BYTES = oldLimit;
     }
   });
 
