@@ -1,36 +1,89 @@
 # Agent Harbor
 
-**Multi-Channel Agent Runtime & Session Bridge**
+**A multi-channel Agent workspace for Claude Code and Codex**
 
 [中文说明](README_CN.md)
 
-Agent Harbor connects Claude Code or Codex to Feishu/Lark, Telegram, Discord, QQ, and WeChat. It builds on the open-source work of [op7418](https://github.com/op7418), with extra safeguards for long-running agent sessions and Feishu group workspaces.
+Agent Harbor turns Feishu/Lark, Telegram, Discord, QQ, and WeChat into practical entry points for one-person, multi-Agent work. It connects chat, local tools, files, permissions, and long-running sessions without silently losing the current task.
 
-## Why Harbor
+The project builds on the open-source work of [op7418](https://github.com/op7418). Agent Harbor keeps the upstream MIT attribution and adds the session, routing, context, and group-workspace safeguards described below.
 
-- **Durable sessions**: Stop, runtime errors, and timeouts end only the current turn. They do not silently clear the SDK session ID.
-- **Explicit handoff**: only `/new` creates a new agent session. The new session receives a bounded handoff from the current chat, never global chat history.
-- **Group agent profiles**: a Feishu group announcement can declare the workspace, responsibility, preferred skills, model, and common documents.
-- **Optional topic isolation**: `CTI_FEISHU_TOPIC_SESSIONS=true` assigns each Feishu topic/thread its own Session while replies still target the real group.
-- **Codex controls**: configurable executable, sandbox, network policy, 15-minute idle timeout, turn timeout, and thread-size guard.
-- **Feishu UX**: CardKit v1 streaming/fallback cards, attachment input, mentions, permission actions, and natural-language Stop.
-- **Five channels, two runtimes**: Feishu/Lark, Telegram, Discord, QQ, WeChat; Claude Code, Codex, or automatic fallback.
+## What the Harbor provides
+
+### 01 · One Agent workspace, many capability entrances
+
+The runtime is a single local harbor for:
+
+- Claude Code and Codex runtimes
+- Feishu/Lark, Telegram, Discord, QQ, and WeChat channels
+- CLI commands, tables, HTML/Markdown, meeting notes, cloud files, desktop tools, and mobile chat clients
+- Local skills, project handbooks, group profiles, attachments, mentions, and permission prompts
+
+Every channel is an entrance to the same kind of project-aware Agent workflow. Runtime state is kept locally under `~/.agent-harbor/` and is never committed to the repository.
+
+### 02 · Semi-automated and automated execution
+
+Agent Harbor supports two complementary execution styles:
+
+- **Human-in-the-loop:** dispatch a task, inspect the visible progress, approve or deny tool permissions, stop or continue the current turn, and review the result.
+- **Automated orchestration:** dispatch work into a runtime, run sequential or parallel steps, trigger follow-up work, and collect the result back into the same chat session.
+
+The bridge keeps work observable and interruptible. A runtime error, Stop command, idle timeout, or turn timeout ends the current turn; it does not silently erase the SDK session.
+
+### 03 · Mobile work, coordinated with the desktop
+
+The core experience is lightweight mobile work with desktop-grade execution behind it:
+
+> Move work that used to depend heavily on a desktop terminal into mobile chat, while keeping mobile and desktop work in sync.
+
+Use a phone or other chat client to start a task, send context or attachments, check progress, approve permissions, stop a turn, request a summary, or create a deliberate handoff. Use the desktop environment for the heavy local execution, files, tools, and project workspace. The same channel binding and Session keep both ends aligned.
+
+This is not a separate mobile app. It is a mobile-friendly control surface over the same local Agent runtime.
+
+### 04 · Two cross-channel dispatch modes
+
+The bridge supports two distinct dispatch patterns:
+
+1. **Codex SubAgent / runtime orchestration** — fast, controlled, and suitable for sequential or parallel work inside the current runtime.
+2. **Direct cross-channel dispatch** — visible, traceable, and interruptible work sent to another configured channel or group when the user explicitly authorizes that destination.
+
+Normal replies, files, progress, and final results return to the inbound chat. Cross-channel delivery is an explicit operation, not an automatic fallback. Each chat has an independent binding; a local directory or a busy worker never changes the owning chat.
+
+### 05 · Active context management
+
+Long-running Agent work needs an explicit context boundary:
+
+- `/sum [optional requirement]` reads the current Feishu group or topic and creates a bounded, source-aware handoff without creating a new Session.
+- `/new [optional absolute path]` deliberately starts a new Session with a bounded handoff from the current chat; it never searches another chat.
+- `/stop`, `Stop`, `停止任务`, runtime errors, idle timeout, and turn timeout preserve the current SDK Session.
+- Oversized Codex thread state is rejected with a clear `/new` instruction instead of being silently discarded.
+
+The result is faster, clearer, and more predictable context transfer: task progress, key decisions, unfinished work, and the next step can be carried forward without importing unrelated history.
 
 ## Architecture
 
 ```text
-IM platform
-  -> channel adapter
-  -> chat binding and local session store
-  -> Claude Code or Codex runtime
-  -> streaming card/message response to the same chat
+mobile or desktop chat client
+        |
+        v
+channel adapter -> chat binding + local Session store
+        |
+        v
+Claude Code / Codex runtime -> tools, files, skills, permissions
+        |
+        v
+streaming card or message -> the owning chat
 ```
 
-Each chat has its own binding and session. Runtime data lives under `~/.agent-harbor/` and is excluded from Git. On first start after upgrading, Agent Harbor copies an existing legacy runtime directory into the new location and retains the old copy.
+Each `(channel, chat)` pair owns its binding and Session. A Feishu topic can optionally receive its own Session with `CTI_FEISHU_TOPIC_SESSIONS=true`, while replies still target the real parent group.
 
 ## Install
 
-Requirements: Node.js 20+, plus an authenticated Claude Code CLI and/or Codex CLI. For the richest Feishu `/sum` handoff, install and sign in to `lark-cli`; Agent Harbor falls back to the bot adapter and local profile cache when it is unavailable.
+Requirements:
+
+- Node.js 20+
+- An authenticated Claude Code CLI, Codex CLI, or both
+- Optional: `lark-cli` for live Feishu `/sum` evidence and richer group handoffs
 
 ```bash
 git clone https://github.com/sharkala/agent-harbor.git
@@ -39,17 +92,25 @@ npm install
 npm run build
 ```
 
-For Codex skill installation:
+Install the Agent Harbor Codex skill:
 
 ```bash
 bash scripts/install-codex.sh --link
 ```
 
-Copy `config.env.example` to `~/.agent-harbor/config.env`, add only the channels you use, and protect it with `chmod 600`.
+Copy the configuration template to the runtime home and protect it:
 
-## Feishu Group Profile
+```bash
+mkdir -p ~/.agent-harbor
+cp config.env.example ~/.agent-harbor/config.env
+chmod 600 ~/.agent-harbor/config.env
+```
 
-Add a compact block to the group announcement:
+Set `CTI_ENABLED_CHANNELS` to the channels you actually use, then add only the matching credentials. Never commit `config.env`, tokens, IDs, logs, Session data, or generated runtime directories.
+
+## Group profile and project context
+
+Add a compact profile block to a Feishu group announcement:
 
 ```text
 Workspace: /absolute/path/to/project
@@ -59,36 +120,36 @@ Model: default
 Project handbook: https://example.feishu.cn/docx/example
 ```
 
-On the first message, Harbor reads the announcement and stores a structured profile locally. It refreshes it every 24 hours, when `/new` is used, or when a user sends `刷新群公告`. All installed skills remain available; preferred skills are guidance, not an allowlist. Linked documents are opened only when the task needs them, except documents labelled required.
+On the first message, Harbor reads the announcement and stores a structured profile locally. It refreshes it every 24 hours, when `/new` is used, or when a user sends `刷新群公告`. Preferred skills are guidance, not an allowlist; all installed skills remain available. Linked documents are opened only when the task needs them, except documents labelled as required.
 
-On Feishu, `/sum [optional requirement]` performs a fresh, read-only Lark CLI lookup of the current group's announcement, group metadata, and up to 100 recent messages in the current group or topic. It removes low-information confirmations, duplicate messages, command/status noise, and tool traces before asking the agent for a fixed-section handoff. If Lark CLI cannot read a source, the bot adapter, cached profile, current bridge memory, and current Session are used as explicit fallbacks; the summary reports which sources were available.
+For `/sum`, Harbor reads the current group's announcement, metadata, and up to 100 recent messages from the current group or topic. It filters confirmations, duplicates, command/status noise, and tool traces before generating a bounded handoff. If live Lark CLI access is unavailable, it reports and uses explicit fallbacks such as the bot adapter, cached profile, bridge memory, and the current Session.
 
-If the announcement omits a workspace, `CTI_FEISHU_AGENT_DEFAULT_WORKSPACE` is used, falling back to the current user's home directory.
+If no workspace is declared, `CTI_FEISHU_AGENT_DEFAULT_WORKSPACE` is used; otherwise the current user's home directory is the fallback.
 
-## Session Rules
+## Configuration highlights
 
-- `/stop`, `Stop`, `停止任务`, runtime errors, idle timeout, and turn timeout preserve the current SDK session.
-- `/new [optional-absolute-path]` is the only normal session replacement path.
-- `/sum [optional requirement]` summarizes the current Feishu group/topic without creating a new Session.
-- `/new` reads at most 12 recent messages from the current bridge session, caps the handoff at 24,000 characters, and never searches another chat.
-- Oversized Codex thread state is rejected with an instruction to use `/new`; it is not silently discarded.
-
-## Important Configuration
-
-See `config.env.example` for channel credentials and the complete examples.
+See `config.env.example` for all channel credentials and examples.
 
 | Variable | Purpose | Default |
 |---|---|---|
 | `CTI_RUNTIME` | `claude`, `codex`, or `auto` | `claude` |
-| `CTI_CODEX_EXECUTABLE` | Override Codex CLI path | SDK default |
+| `CTI_CODEX_EXECUTABLE` | Override the Codex CLI path | SDK default |
 | `CTI_CODEX_IDLE_TIMEOUT_MS` | No-event timeout for a Codex turn | `900000` |
-| `CTI_CODEX_TURN_TIMEOUT_MS` | Absolute Codex turn timeout | `36000000` (10 hours) |
-| `AGENT_HARBOR_CODEX_THREAD_ADVISORY_BYTES` | Card warning threshold; never blocks resume | `52428800` |
+| `CTI_CODEX_TURN_TIMEOUT_MS` | Absolute turn timeout | `36000000` |
+| `AGENT_HARBOR_CODEX_THREAD_ADVISORY_BYTES` | Thread-size warning threshold | `52428800` |
 | `CTI_CODEX_SANDBOX_MODE` | Codex sandbox policy | runtime default |
 | `CTI_CODEX_NETWORK_ACCESS` | Codex network policy | runtime default |
-| `CTI_FEISHU_AGENT_DEFAULT_WORKSPACE` | Fallback group workspace | user home |
+| `CTI_FEISHU_AGENT_DEFAULT_WORKSPACE` | Fallback Feishu workspace | user home |
 | `CTI_FEISHU_TOPIC_SESSIONS` | Isolate Feishu topic/thread Sessions | `false` |
-| `AGENT_HARBOR_LARK_CLI_PATH` | Optional Lark CLI executable used for live Feishu `/sum` evidence | `lark-cli` |
+| `AGENT_HARBOR_LARK_CLI_PATH` | Lark CLI path used for live `/sum` evidence | `lark-cli` |
+
+## Permission and safety model
+
+- Permission requests are routed back to the originating chat and message context.
+- Feishu and QQ support text-based permission shortcuts where interactive buttons are unavailable; other adapters can use their native controls.
+- Channel allowlists and group policies are available in `config.env.example`.
+- Automatic approval is opt-in and should be used only for channels and environments you control.
+- A normal same-chat response stays in the inbound chat. Explicit cross-channel dispatch must identify and authorize its destination.
 
 ## Development
 
@@ -99,8 +160,8 @@ npm run build
 cd packages/agent-harbor-core && npm test
 ```
 
-Never commit `.env`, `config.env`, session files, message history, logs, tokens, bot IDs, chat IDs, or generated runtime directories.
+The reusable channel router, delivery layer, permission broker, context model, and adapters live in `packages/agent-harbor-core/`. The root package wires those primitives to Claude Code, Codex, local state, and the configured channels.
 
-## Upstream and License
+## Upstream and license
 
 Agent Harbor is based on open-source work by [op7418](https://github.com/op7418). Upstream history and MIT attribution are retained. Agent Harbor's additions are also released under the MIT License; see [LICENSE](LICENSE).
