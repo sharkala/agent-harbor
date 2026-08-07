@@ -1,6 +1,6 @@
 # Agent Harbor
 
-**面向 Claude Code 与 Codex 的多渠道 Agent 工作台**
+**将 Claude Code 和 Codex 桥接进 IM，并支持移动端办公的多 Agent 编排和管理工作台**
 
 [English](README.md)
 

@@ -1,6 +1,6 @@
 # Agent Harbor
 
-**A multi-channel Agent workspace for Claude Code and Codex**
+**A multi-Agent orchestration and management workspace that bridges Claude Code and Codex into IM and enables mobile work**
 
 [中文说明](README_CN.md)
 

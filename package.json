@@ -1,7 +1,7 @@
 {
   "name": "agent-harbor",
   "version": "2.2.0",
-  "description": "Multi-channel runtime and session harbor for Claude Code and Codex",
+  "description": "Multi-Agent orchestration and management workspace bridging Claude Code and Codex into IM with mobile work support",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/sharkala/agent-harbor.git"
